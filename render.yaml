@@ -18,6 +18,8 @@ services:
         sync: false
       - key: KESTREL_ADMIN_EMAIL
         sync: false
+      - key: KESTREL_SUPPORT_EMAIL
+        sync: false
       - key: KESTREL_FROM_EMAIL
         sync: false
       - key: RESEND_API_KEY

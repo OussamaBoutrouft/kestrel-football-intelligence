@@ -307,6 +307,7 @@ function opsSettings() {
   const stores = stored.storeUrls && typeof stored.storeUrls === 'object' ? stored.storeUrls : {};
   return {
     adminEmail: cleanEmail(stored.adminEmail || process.env.KESTREL_ADMIN_EMAIL || ''),
+    supportEmail: cleanEmail(stored.supportEmail || process.env.KESTREL_SUPPORT_EMAIL || ''),
     fromEmail: cleanText(stored.fromEmail || process.env.KESTREL_FROM_EMAIL || 'Kestrel <beta@kestrel.app>', 220),
     replyTo: cleanEmail(stored.replyTo || stored.adminEmail || process.env.KESTREL_ADMIN_EMAIL || ''),
     storeUrls: { ios: safeUrl(stores.ios || ''), android: safeUrl(stores.android || '') },
@@ -320,6 +321,11 @@ function saveOpsSettings(patch) {
     const email = cleanEmail(patch.adminEmail);
     if (patch.adminEmail && !email) throw new Error('Enter a valid notification email');
     ops.adminEmail = email;
+  }
+  if (patch.supportEmail !== undefined) {
+    const email = cleanEmail(patch.supportEmail);
+    if (patch.supportEmail && !email) throw new Error('Enter a valid support email');
+    ops.supportEmail = email;
   }
   if (patch.fromEmail !== undefined) {
     const from = cleanText(patch.fromEmail, 220);
@@ -387,7 +393,7 @@ function publicSettings() {
     ios: { used: waitlistCount('ios'), left: Math.max(0, s.betaSeats - waitlistCount('ios')) },
     android: { used: waitlistCount('android'), left: Math.max(0, s.betaSeats - waitlistCount('android')) },
     storeUrls: s.storeUrls,
-    supportEmail: s.adminEmail,
+    supportEmail: s.supportEmail,
     paymentLink: s.paymentLink,
     stripeReady: !!process.env.STRIPE_SECRET_KEY
   };
@@ -720,7 +726,7 @@ function adminSummary() {
       recent: outbox.slice(-20).reverse().map(function (mail) { return { id: mail.id, to: mail.to, subject: mail.subject, kind: mail.kind, status: mail.status, at: mail.at, error: mail.error }; })
     },
     integrations: { stripe: !!process.env.STRIPE_SECRET_KEY, paymentLink: settings.paymentLink, demoPayments: process.env.DEMO_PAYMENTS === '1' },
-    settings: { betaSeats: settings.betaSeats, storeUrls: settings.storeUrls, adminEmail: settings.adminEmail, fromEmail: settings.fromEmail, replyTo: settings.replyTo, paymentLink: settings.paymentLink },
+    settings: { betaSeats: settings.betaSeats, storeUrls: settings.storeUrls, adminEmail: settings.adminEmail, supportEmail: settings.supportEmail, fromEmail: settings.fromEmail, replyTo: settings.replyTo, paymentLink: settings.paymentLink },
     requests: requests.map(function (r) { return { id: r.id, name: r.name, email: r.email, plan: r.plan, country: r.country, at: r.at, status: r.status || 'new', note: r.note || '' }; })
   };
 }

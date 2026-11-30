@@ -81,6 +81,7 @@ Subscription state lives in `.kestrel-data/subscriptions.json`; beta requests, m
 ```bash
 KESTREL_ADMIN_PASSWORD=use-a-long-random-passphrase
 KESTREL_ADMIN_EMAIL=you@yourdomain.com
+KESTREL_SUPPORT_EMAIL=support@yourdomain.com
 KESTREL_FROM_EMAIL='Kestrel <beta@yourdomain.com>'
 RESEND_API_KEY=re_...
 PUBLIC_URL=https://your-domain.example
