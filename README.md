@@ -17,7 +17,7 @@ npm start
 # or: node server.js
 ```
 
-Then open **http://localhost:8086**. No build step and no dependencies — Node.js 18+ is the only requirement.
+Then open **http://localhost:8086**. No build step. Run `npm install` once to install the Postgres client (`pg`); Node.js 18+ is the only runtime requirement.
 
 The server proxies and caches player headshots in `assets/img/players/`, so portraits load quickly and keep working after the first visit. Live scores come from the server-side `/api/live` proxy, cached for 15 seconds.
 
@@ -29,7 +29,7 @@ The app is a single Node process with no build step. `render.yaml` deploys it as
 2. In Render, choose **New > Blueprint** and select the repository. Render reads `render.yaml`, builds with Node 22 and starts `node server.js`.
 3. Open the generated `https://<service>.onrender.com` URL.
 
-The Blueprint defaults to Render's free plan, which sleeps after inactivity; use a paid instance for an always-warm link. The free filesystem is ephemeral, so the Blueprint disables the automatic scraper with `KESTREL_AUTO_REFRESH=0`. Remove that variable only when the service has a persistent disk or you refresh data before deploying. For any Docker host, `Dockerfile` exposes port 10000 and reads Render's `PORT`.
+The Blueprint defaults to Render's free plan, which sleeps after inactivity; use a paid instance for an always-warm link. The free web filesystem is ephemeral, so the Blueprint disables the automatic scraper with `KESTREL_AUTO_REFRESH=0`, and production state is stored in Postgres through `DATABASE_URL` (see **Durable storage** below). For any Docker host, `Dockerfile` exposes port 10000 and reads Render's `PORT`.
 
 ## What you can do
 
@@ -69,7 +69,7 @@ The checkout session is created server-side and redirects to Stripe. Without con
 
 Without Stripe, add a **private payment link** in the owner console (`Setup`) or `KESTREL_PAYMENT_LINK`. Plan buttons then send the member to that link. If neither is configured, the plan dialog records a payment request in the owner console instead of pretending to charge.
 
-Subscription state lives in `.kestrel-data/subscriptions.json`; beta requests, members, analytics and the email outbox live beside it. The HTTP-only `kestrel_uid` cookie identifies the browser. Never commit `.kestrel-data`.
+With `DATABASE_URL` set, subscription state, beta requests, members, analytics, auth tokens and the email outbox are persisted in Postgres; `.kestrel-data` remains a local cache and the fallback when no database is configured. The HTTP-only `kestrel_uid` cookie identifies the browser. Never commit `.kestrel-data`.
 
 ## Private beta, email & owner console
 
@@ -87,7 +87,15 @@ RESEND_API_KEY=re_...
 PUBLIC_URL=https://your-domain.example
 ```
 
-Verify the sending domain in Resend before using a branded `From` address. The free Render filesystem is ephemeral: export the beta CSV from the console before a redeploy, and connect a managed database or persistent disk for durable production storage.
+Verify the sending domain in Resend before using a branded `From` address. The free Render web filesystem is ephemeral, so connect a Postgres database and set `DATABASE_URL`; the owner console also keeps a CSV export for backup. Render's **free Postgres expires after 30 days** and is deleted unless upgraded. Before that date, upgrade the database or point `DATABASE_URL` at a durable managed Postgres and redeploy.
+
+### Durable storage
+
+```bash
+DATABASE_URL=postgresql://user:password@host:5432/database
+```
+
+On boot the server creates the `kestrel_state` table if needed, loads the latest JSON snapshot for each private store, and writes every change back with an upsert. If the database is unavailable, the server logs a warning and continues with `.kestrel-data` only, so local development needs no database. On Render, add the **Internal Database URL** from the Kestrel database as `DATABASE_URL`; keep it secret.
 
 ## Refresh the dataset
 

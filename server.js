@@ -762,6 +762,7 @@ function adminSummary() {
       recent: outbox.slice(-20).reverse().map(function (mail) { return { id: mail.id, to: mail.to, subject: mail.subject, kind: mail.kind, status: mail.status, at: mail.at, error: mail.error }; })
     },
     integrations: { stripe: !!process.env.STRIPE_SECRET_KEY, paymentLink: settings.paymentLink, demoPayments: process.env.DEMO_PAYMENTS === '1' },
+    storage: { durable: !!db, driver: db ? 'postgres' : 'json', expiresAt: process.env.KESTREL_DB_EXPIRES_AT || null },
     settings: { betaSeats: settings.betaSeats, storeUrls: settings.storeUrls, adminEmail: settings.adminEmail, supportEmail: settings.supportEmail, fromEmail: settings.fromEmail, replyTo: settings.replyTo, paymentLink: settings.paymentLink },
     requests: requests.map(function (r) { return { id: r.id, name: r.name, email: r.email, plan: r.plan, country: r.country, at: r.at, status: r.status || 'new', note: r.note || '' }; })
   };
