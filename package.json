@@ -1,0 +1,13 @@
+{
+  "name": "kestrel-football-intelligence",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Local-first football scouting workspace",
+  "scripts": {
+    "start": "node server.js",
+    "scrape": "node tools/scrape.js",
+    "scrape:fresh": "node tools/scrape.js --fresh",
+    "revalue": "node tools/revalue.js --write"
+  },
+  "engines": { "node": ">=18" }
+}

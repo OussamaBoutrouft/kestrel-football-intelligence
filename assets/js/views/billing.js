@@ -1,0 +1,103 @@
+/* ==========================================================================
+   KESTREL — pricing and mobile apps
+   ========================================================================== */
+(function (global) {
+  'use strict';
+  var U = global.KIT, KD = global.KD, KB = global.KB, KV = global.KV = global.KV || {};
+  function crumb(label) { return '<div class="crumb"><a href="#/">Kestrel</a><span style="opacity:.5">/</span><span>' + label + '</span></div>'; }
+  function euro(v) { return '€' + v; }
+  function rows() {
+    return [
+      ['Player database & exports', 'Full', 'Full'],
+      ['Live centre & match models', 'Included', 'Included'],
+      ['Intelligence Lab & AI Scout', 'Included', 'Included'],
+      ['Shortlists & scout reports', 'Unlimited', 'Unlimited'],
+      ['Shared recruitment workspace', '—', 'Included'],
+      ['Seats', '1', 'Up to 5'],
+      ['Data refresh', 'Nightly', 'Priority'],
+      ['Support', 'Email', 'Priority']
+    ];
+  }
+
+  KV.pricing = function (ctx) {
+    var html = '<div class="page-head pricing-head"><div class="shell">' + crumb('Pricing') +
+      '<div class="pricing-intro"><div><div class="eyebrow">Membership</div><h1>Seven days free.<br>Then the edge.</h1></div><p class="lab-lede">Start with full access. No card for the trial. When it ends, keep the live layer, the models and the workbench for less than the cost of a data subscription that only gives you a table.</p></div>' +
+      '<div class="trial-status" data-kb-state>Checking your access…</div></div></div>' +
+      '<div class="shell pricing-body"><div class="price-grid">' +
+      '<div class="price-card" data-kb-plan="pro-monthly"><div class="price-top"><span class="eyebrow no-rule">Pro</span><span class="badge">Individual</span></div><div class="price-num">' + euro(19) + '<small>/month</small></div><p>For scouts, analysts and independent recruitment.</p><ul><li>15,000+ player profiles</li><li>Live centre and post-match layer</li><li>AI Scout and Intelligence Lab</li><li>Unlimited shortlists, reports and exports</li></ul><button class="btn btn-block" data-buy="pro-monthly" data-kb-plan="pro-monthly">Start Pro</button><span class="price-fine">Billed monthly · cancel anytime</span></div>' +
+      '<div class="price-card featured" data-kb-plan="pro-yearly"><div class="price-flag">Best value</div><div class="price-top"><span class="eyebrow no-rule">Pro annual</span><span class="badge">Save 21%</span></div><div class="price-num">' + euro(180) + '<small>/year</small></div><p>Two months free. The full workbench for a season.</p><ul><li>Everything in Pro monthly</li><li>One payment for the season</li><li>Priority model updates</li><li>Export-ready scout reports</li></ul><button class="btn btn-brand btn-block" data-buy="pro-yearly" data-kb-plan="pro-yearly">Go annual</button><span class="price-fine">Billed annually · cancel anytime</span></div>' +
+      '<div class="price-card" data-kb-plan="club-monthly"><div class="price-top"><span class="eyebrow no-rule">Club</span><span class="badge">Teams</span></div><div class="price-num">' + euro(49) + '<small>/month</small></div><p>For recruitment rooms, agencies and federations.</p><ul><li>Everything in Pro</li><li>Shared shortlists and reports</li><li>Up to five seats</li><li>Priority data refresh</li></ul><button class="btn btn-block" data-buy="club-monthly" data-kb-plan="club-monthly">Choose Club</button><span class="price-fine">Billed monthly · cancel anytime</span></div>' +
+      '</div>' +
+      '<div class="pricing-note"><span>' + U.icon('shield', 16) + ' 7-day free trial · no card required</span><span>' + U.icon('refresh', 15) + ' Cancel in one click</span><span>' + U.icon('zap', 15) + ' Activate instantly</span></div>' +
+      '<div class="section"><div class="section-head"><div><div class="eyebrow">Compare</div><h2>What is included.</h2></div><span class="badge">Pro vs Club</span></div>' +
+      '<div class="compare-table"><div class="compare-head"><span>Capability</span><span>Pro</span><span>Club</span></div>' + rows().map(function (r) { return '<div class="compare-row"><span>' + r[0] + '</span><b>' + r[1] + '</b><b>' + r[2] + '</b></div>'; }).join('') + '</div></div>' +
+      '<div class="section pricing-faq"><div class="section-head"><div><div class="eyebrow">Questions</div><h2>The practical bit.</h2></div></div>' +
+      '<details><summary>Do I need a card for the trial?</summary><p>No. The seven-day trial starts automatically on your first visit and unlocks every Pro feature. We only ask for payment when you choose a plan.</p></details>' +
+      '<details><summary>What happens when the trial ends?</summary><p>The public database, competitions and fixtures stay available. Live, AI Scout, the Intelligence Lab and the report workbench move to Pro. You can upgrade at any time.</p></details>' +
+      '<details><summary>Can my club share one account?</summary><p>Club includes five seats and a shared workspace for shortlists and reports. For larger recruitment departments, contact us for a federation plan.</p></details>' +
+      '<details><summary>How do I cancel?</summary><p>From your membership panel in one click. Access continues until the end of the paid period; no retention call, no dark pattern.</p></details>' +
+      '<details><summary>Is this a betting product?</summary><p>No. Kestrel is a scouting and analysis workspace. Match probabilities are model outputs for decision support, not betting advice.</p></details>' +
+      '</div></div>';
+
+    return {
+      title: 'Pricing', html: html,
+      mount: function () {
+        function bind() {
+          U.$$('[data-buy]').forEach(function (b) {
+            if (b._bound) return; b._bound = true;
+            b.addEventListener('click', function () {
+              if (!KB.ready) { U.toast('Checking your access…'); KB.init().then(function () { KB.checkout(b.getAttribute('data-buy')); }); return; }
+              if (KB.sub().active) { KB.open(); return; }
+              KB.checkout(b.getAttribute('data-buy'));
+            });
+          });
+          if (ctx.q.get('billing') === 'success') { U.toast('Payment received — refreshing access'); KB.init(); }
+        }
+        bind();
+        KB.init().then(function () { bind(); });
+      }
+    };
+  };
+
+  KV.apps = function () {
+    var marquee = KD.players.slice().sort(function (a, b) { return b.ks - a.ks; }).slice(0, 8);
+    var lead = marquee[0] || KD.players[0];
+    var html = '<div class="page-head apps-head"><div class="shell">' + crumb('Mobile') +
+      '<div class="apps-intro"><div><div class="eyebrow">Kestrel mobile</div><h1>The edge,<br>in your pocket.</h1><p class="lab-lede">Live scores, shortlist alerts and the scouting index between matches. Built for the car park, the stand and the 6am flight. Private beta opens first on iOS, then Android.</p>' +
+      '<div class="store-row"><button class="store-badge" data-wait="ios"><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M16.7 12.8c0-2.4 2-3.6 2.1-3.7-1.1-1.6-2.9-1.8-3.5-1.9-1.5-.2-2.9.9-3.6.9-.8 0-1.9-.9-3.1-.9-1.6 0-3.1 1-4 2.4-1.7 3-.4 7.4 1.2 9.8.8 1.2 1.8 2.5 3.1 2.4 1.2-.1 1.7-.8 3.2-.8 1.5 0 1.9.8 3.2.8 1.3 0 2.2-1.2 3-2.4 1-1.4 1.4-2.8 1.4-2.9-.1 0-2.9-1.1-3-4.1zM14.3 5.2c.7-.8 1.2-2 1-3.2-1 .1-2.2.7-2.9 1.5-.7.8-1.3 2-1.1 3.2 1.2.1 2.3-.6 3-1.5z"/></svg><span><small>Download on the</small><b>App Store</b></span><em>Beta waitlist</em></button>' +
+      '<button class="store-badge" data-wait="android"><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M3.6 2.4 14 12 3.6 21.6c-.3-.2-.5-.6-.5-1V3.4c0-.4.2-.8.5-1zm11.6 10.8 2.6 2.5-8.2 4.7 5.6-7.2zm2.6-2.5-2.6 2.5-5.6-7.2 8.2 4.7zM17.8 9l2.9 1.7c.7.4.7 1.4 0 1.8l-2.9 1.7-3-2.6 3-2.6z"/></svg><span><small>Get it on</small><b>Google Play</b></span><em>Beta waitlist</em></button></div>' +
+      '<p class="apps-fine">Not yet in stores. Join the private beta and get the build first.</p></div>' +
+      '<div class="phone-wrap"><div class="phone"><div class="phone-notch"></div><div class="phone-screen"><div class="app-top"><span class="app-mark">' + U.mark(18) + '</span><b>Kestrel</b><span class="app-live"><i></i>LIVE</span></div>' +
+      '<div class="app-league">Premier League · 78’</div><div class="app-match"><span>ARS</span><b>2 – 1</b><span>LIV</span></div><div class="app-bar"><i></i><i></i><i></i></div><div class="app-prob"><span>1 <b>54%</b></span><span>X <b>24%</b></span><span>2 <b>22%</b></span></div>' +
+      '<div class="app-divider"></div><div class="app-eyebrow">SHORTLIST ALERT</div><div class="app-player"><img src="' + (lead ? KD.photo(lead) : '') + '" alt=""><div><b>' + U.esc(lead ? lead.n : 'Kestrel target') + '</b><span>' + U.esc(lead ? (KD.team(lead.t) || {}).name || '' : '') + ' · ' + (lead ? lead.pos : '') + '</span></div><em>' + (lead ? lead.ks : '—') + '</em></div>' +
+      '<div class="app-card"><span>MODEL READ</span><b>Positive value gap</b><small>Profile fits the U21 creator brief.</small></div></div></div>' +
+      '<div class="phone-glow"></div></div></div></div>' +
+      '<div class="shell apps-body"><div class="section-head"><div><div class="eyebrow">What ships</div><h2>Built for the touchline.</h2></div></div><div class="apps-features"><div class="app-feature"><span>01</span><h3>Live match layer</h3><p>Every match in your competitions, with clock, score and model probabilities that move with the game.</p></div><div class="app-feature"><span>02</span><h3>Shortlist alerts</h3><p>Know when a target scores, returns from injury or enters the final year of a contract.</p></div><div class="app-feature"><span>03</span><h3>Offline reports</h3><p>Download a scout report before the flight. It opens without a signal.</p></div></div>' +
+      '<div class="waitlist-card" id="waitlistCard"><div><div class="eyebrow">Private beta</div><h2>Get the build first.</h2><p>We are opening 500 seats per platform. Leave an email and we will send the TestFlight or Play internal-test link.</p></div>' +
+      '<form id="waitForm"><div class="wait-tabs"><button type="button" class="on" data-platform="ios">iOS</button><button type="button" data-platform="android">Android</button></div><div class="wait-row"><input id="waitEmail" type="email" required placeholder="you@club.com" autocomplete="email"><button class="btn btn-brand" type="submit">Join waitlist</button></div><p class="fine" id="waitMsg">No spam. One email when your build is ready.</p></form></div>' +
+      '</div>';
+
+    return {
+      title: 'Kestrel Mobile', html: html,
+      mount: function () {
+        var platform = 'ios';
+        function select(p) { platform = p; U.$$('#waitForm [data-platform]').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-platform') === p); }); }
+        U.$$('#waitForm [data-platform]').forEach(function (b) { b.addEventListener('click', function () { select(b.getAttribute('data-platform')); }); });
+        U.$$('[data-wait]').forEach(function (b) { b.addEventListener('click', function () { select(b.getAttribute('data-wait')); var card = U.$('#waitlistCard'); if (card) { card.scrollIntoView({ behavior: 'smooth', block: 'center' }); setTimeout(function () { var e = U.$('#waitEmail'); if (e) e.focus(); }, 500); } }); });
+        var form = U.$('#waitForm');
+        if (form) form.addEventListener('submit', function (e) {
+          e.preventDefault();
+          var email = U.$('#waitEmail').value.trim();
+          var msg = U.$('#waitMsg');
+          fetch('/api/waitlist', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: email, platform: platform }) })
+            .then(function (r) { return r.json(); }).then(function (d) {
+              if (!d.ok) throw new Error(d.error || 'Could not join');
+              msg.innerHTML = '<b style="color:var(--brand)">You’re in.</b> Seat #' + d.position + ' on the ' + (d.platform === 'ios' ? 'iOS' : 'Android') + ' list. We will email you when the build opens.';
+              form.querySelector('button[type=submit]').disabled = true;
+              U.toast('Waitlist confirmed');
+            }).catch(function (err) { msg.innerHTML = '<span style="color:var(--coral)">' + U.esc(err.message) + '</span>'; });
+        });
+      }
+    };
+  };
+})(window);

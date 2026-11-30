@@ -1,0 +1,7 @@
+.kestrel-data
+.cache
+.git
+node_modules
+*.log
+.DS_Store
+Thumbs.db

@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: kestrel-football-intelligence
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm install --omit=dev
+    startCommand: node server.js
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: KESTREL_AUTO_REFRESH
+        value: "0"
