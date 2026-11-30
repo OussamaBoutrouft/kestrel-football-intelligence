@@ -27,14 +27,17 @@
     { re: /^\/analytics$/, key: 'analytics' },
     { re: /^\/ai$/, key: 'ai' },
     { re: /^\/pricing$/, key: 'pricing' },
-    { re: /^\/apps$/, key: 'apps' }
+    { re: /^\/account$/, key: 'account' },
+    { re: /^\/apps$/, key: 'apps' },
+    { re: /^\/ops$/, key: 'ops' },
+    { re: /^\/admin$/, key: 'ops' }
   ];
 
   var NAV_MAP = {
     home: 'home', competitions: 'competitions', league: 'competitions', team: 'competitions',
     fixtures: 'competitions', players: 'players', player: 'players', compare: 'players',
     discover: 'discover', predictions: 'predictions', live: 'live',
-    analytics: 'analytics', ai: 'ai'
+    analytics: 'analytics', ai: 'ai', account: 'account'
   };
 
   var TITLES = {
@@ -43,7 +46,8 @@
     compare: 'Comparison', discover: 'Discovery Lab', predictions: 'Match Predictions',
     trends: 'Match Trends', shortlist: 'Shortlists', reports: 'Scout Reports',
     builder: 'XI Builder', copilot: 'Scout Copilot', live: 'Live Centre',
-    analytics: 'Intelligence Lab', ai: 'AI Scout', pricing: 'Pricing', apps: 'Kestrel Mobile'
+    analytics: 'Intelligence Lab', ai: 'AI Scout', pricing: 'Pricing', apps: 'Kestrel Mobile',
+    account: 'Account', ops: 'Operations'
   };
 
   App.parse = function () {
@@ -78,10 +82,10 @@
       view.innerHTML = '<div class="page-head"><div class="shell"><h1>Page not found</h1><p class="sub">That route does not exist. Head back to the home page.</p><div style="margin-top:20px"><a class="btn btn-brand" href="#/">Back home</a></div></div></div>';
       return;
     }
-    if (locked(r.key) && global.KB && global.KB.ready && !global.KB.isPremium()) {
+    if (locked(r.key) && (!global.KB || !global.KB.isPremium())) {
       view.innerHTML = '<div class="shell" style="padding-top:44px">' + global.KB.paywall(
-        'The trial ends. The edge does not.',
-        'Your seven free days are over. Keep the player database, live centre, AI Scout, Intelligence Lab, reports and shortlists with a Pro plan.'
+        'The workbench opens with a plan.',
+        'Player intelligence, live models, AI Scout, the Intelligence Lab, reports and shortlists are available to members. Choose a plan to unlock your account.'
       ) + '</div>';
       document.title = 'Membership — Kestrel';
       App.current = r.key;
@@ -108,7 +112,11 @@
     U.$('#toolsDrop') && U.$('#toolsDrop').classList.remove('open');
 
     document.title = (mod.title || TITLES[r.key] || 'Kestrel') + ' — Kestrel';
+    document.body.classList.toggle('ops-mode', r.key === 'ops');
     App.current = r.key;
+    if (r.key !== 'ops' && r.key !== 'account' && global.fetch) {
+      try { fetch('/api/track', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: p.path }) }); } catch (e) {}
+    }
     U.$$('#mnav').forEach(function (m) { m.classList.remove('open'); });
     document.body.style.overflow = '';
     window.scrollTo({ top: 0, behavior: 'instant' in document.documentElement.style ? 'instant' : 'auto' });
@@ -176,6 +184,7 @@
     { href: '#/copilot', label: 'Scout copilot' },
     { grp: 'Membership' },
     { href: '#/pricing', label: 'Plans & pricing' },
+    { href: '#/account', label: 'My account' },
     { href: '#/apps', label: 'Kestrel mobile' }
   ];
 

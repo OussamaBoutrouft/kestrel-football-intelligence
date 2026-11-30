@@ -17,6 +17,10 @@ const FOTMOB = 'https://images.fotmob.com/image_resources/playerimages/';
 const PRIVATE_DIR = path.join(ROOT, '.kestrel-data');
 const SUBS_FILE = path.join(PRIVATE_DIR, 'subscriptions.json');
 const WAIT_FILE = path.join(PRIVATE_DIR, 'waitlist.json');
+const OPS_FILE = path.join(PRIVATE_DIR, 'ops.json');
+const OUTBOX_FILE = path.join(PRIVATE_DIR, 'outbox.json');
+const ANALYTICS_FILE = path.join(PRIVATE_DIR, 'analytics.json');
+const AUTH_FILE = path.join(PRIVATE_DIR, 'auth-tokens.json');
 const LIVE_TTL = 15000;
 fs.mkdirSync(PRIVATE_DIR, { recursive: true });
 
@@ -80,6 +84,20 @@ let subs = loadJson(SUBS_FILE, { users: {} });
 if (!subs || !subs.users) subs = { users: {} };
 let waitlist = loadJson(WAIT_FILE, []);
 if (!Array.isArray(waitlist)) waitlist = [];
+let ops = loadJson(OPS_FILE, {});
+if (!ops || typeof ops !== 'object') ops = {};
+let outbox = loadJson(OUTBOX_FILE, []);
+if (!Array.isArray(outbox)) outbox = [];
+let analytics = loadJson(ANALYTICS_FILE, { days: {} });
+if (!analytics || typeof analytics !== 'object' || !analytics.days) analytics = { days: {} };
+let authTokens = loadJson(AUTH_FILE, []);
+if (!Array.isArray(authTokens)) authTokens = [];
+
+const OPS_PASSWORD = process.env.KESTREL_ADMIN_PASSWORD || 'kestrel-ops-2026';
+const OPS_COOKIE = 'kestrel_ops';
+const RESEND_KEY = process.env.RESEND_API_KEY || '';
+const PUBLIC_BASE = (process.env.PUBLIC_URL || '').replace(/\/$/, '');
+const BETA_SEATS = 500;
 
 const PLANS = {
   'pro-monthly': { id: 'pro-monthly', name: 'Pro', amount: 19, currency: 'EUR', interval: 'month', days: 30, label: 'Pro monthly' },
@@ -189,7 +207,7 @@ function ensureUser(req, res) {
     const now = Date.now();
     user = {
       id, createdAt: now, name: '', email: '',
-      subscription: { status: 'trialing', plan: 'trial', startedAt: now, endsAt: now + 7 * 86400000 }
+      subscription: { status: 'inactive', plan: 'none', startedAt: now, endsAt: 0 }
     };
     subs.users[id] = user;
     saveJson(SUBS_FILE, subs);
@@ -202,17 +220,23 @@ function subView(user) {
   const now = Date.now();
   const end = Number(s.status === 'active' ? (s.renewsAt || s.endsAt || 0) : (s.endsAt || 0));
   const active = s.status === 'active' && end > now;
-  const trial = s.status === 'trialing' && end > now;
+  const trial = false;
   return {
-    status: active ? 'active' : trial ? 'trialing' : 'expired',
-    plan: s.plan || 'trial', active, trial, expired: !active && !trial,
+    status: active ? 'active' : 'inactive',
+    plan: s.plan || 'none', active, trial, expired: !active,
     daysLeft: Math.max(0, Math.ceil((end - now) / 86400000)),
     startedAt: s.startedAt || null, endsAt: end || null,
     cancelAtPeriodEnd: !!s.cancelAtPeriodEnd
   };
 }
 function mePayload(user) {
-  return { ok: true, billing: process.env.STRIPE_SECRET_KEY ? 'stripe' : 'test', user: { id: user.id, name: user.name, email: user.email }, subscription: subView(user), plans: PLAN_LIST };
+  return {
+    ok: true, billing: process.env.STRIPE_SECRET_KEY ? 'stripe' : 'unconfigured',
+    demoPayments: process.env.DEMO_PAYMENTS === '1',
+    paymentLink: String(ops.paymentLink || process.env.KESTREL_PAYMENT_LINK || ''),
+    user: { id: user.id, name: user.name, email: user.email, country: user.country || '' },
+    subscription: subView(user), plans: PLAN_LIST
+  };
 }
 function readBody(req) {
   return new Promise((resolve, reject) => {
@@ -227,6 +251,534 @@ function readBody(req) {
 }
 function sendJson(res, code, value) {
   send(res, code, JSON.stringify(value), { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+}
+/* ---------- private beta, owner console and transactional email ---------- */
+function cleanEmail(value) {
+  const email = String(value || '').trim().toLowerCase();
+  if (!email || email.length > 180) return '';
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) ? email : '';
+}
+function cleanText(value, max) {
+  return String(value == null ? '' : value).replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max || 180);
+}
+function esc(value) {
+  return String(value == null ? '' : value).replace(/[&<>"']/g, function (c) {
+    return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
+  });
+}
+function isoDay(value) {
+  const d = value ? new Date(value) : new Date();
+  return isNaN(d.getTime()) ? new Date().toISOString().slice(0, 10) : d.toISOString().slice(0, 10);
+}
+function countryOf(req) {
+  const candidates = [req.headers['cf-ipcountry'], req.headers['x-vercel-ip-country'], req.headers['x-country-code'], req.headers['x-geo-country']];
+  for (const value of candidates) {
+    const code = String(value || '').trim().toUpperCase();
+    if (/^[A-Z]{2}$/.test(code) && code !== 'XX' && code !== 'T1') return code;
+  }
+  const lang = String(req.headers['accept-language'] || '');
+  const region = lang.match(/[a-z]{2}-([A-Z]{2})/);
+  if (region) return region[1];
+  return '';
+}
+function requestIsSecure(req) {
+  return req.headers['x-forwarded-proto'] === 'https' || !!(req.socket && req.socket.encrypted);
+}
+function setPrivateCookie(req, res, name, value, maxAge, sameSite) {
+  const bits = [name + '=' + encodeURIComponent(value), 'Path=/', 'HttpOnly', 'SameSite=' + (sameSite || 'Lax'), 'Max-Age=' + maxAge];
+  if (requestIsSecure(req)) bits.push('Secure');
+  res.setHeader('Set-Cookie', bits.join('; '));
+}
+function visitorId(req, res) {
+  const jar = parseCookies(req);
+  if (jar.kestrel_vid && /^[A-Za-z0-9-]{12,80}$/.test(jar.kestrel_vid)) return jar.kestrel_vid;
+  const id = crypto.randomUUID();
+  setPrivateCookie(req, res, 'kestrel_vid', id, 31536000, 'Lax');
+  return id;
+}
+function safeUrl(value) {
+  try {
+    const url = new URL(String(value || '').trim());
+    return url.protocol === 'https:' ? url.href.slice(0, 500) : '';
+  } catch (e) { return ''; }
+}
+function opsSettings() {
+  const stored = ops && typeof ops === 'object' ? ops : {};
+  const stores = stored.storeUrls && typeof stored.storeUrls === 'object' ? stored.storeUrls : {};
+  return {
+    adminEmail: cleanEmail(stored.adminEmail || process.env.KESTREL_ADMIN_EMAIL || ''),
+    fromEmail: cleanText(stored.fromEmail || process.env.KESTREL_FROM_EMAIL || 'Kestrel <beta@kestrel.app>', 220),
+    replyTo: cleanEmail(stored.replyTo || stored.adminEmail || process.env.KESTREL_ADMIN_EMAIL || ''),
+    storeUrls: { ios: safeUrl(stores.ios || ''), android: safeUrl(stores.android || '') },
+    paymentLink: safeUrl(stored.paymentLink || process.env.KESTREL_PAYMENT_LINK || ''),
+    betaSeats: Math.max(1, Math.min(5000, Number(stored.betaSeats) || BETA_SEATS))
+  };
+}
+function saveOpsSettings(patch) {
+  patch = patch || {};
+  if (patch.adminEmail !== undefined) {
+    const email = cleanEmail(patch.adminEmail);
+    if (patch.adminEmail && !email) throw new Error('Enter a valid notification email');
+    ops.adminEmail = email;
+  }
+  if (patch.fromEmail !== undefined) {
+    const from = cleanText(patch.fromEmail, 220);
+    if (from && !/^[^<>]+<[^<>@\s]+@[^<>@\s]+\.[^<>@\s]+>$/.test(from) && !cleanEmail(from)) throw new Error('Use a valid sender, for example Kestrel <beta@yourdomain.com>');
+    ops.fromEmail = from;
+  }
+  if (patch.replyTo !== undefined) {
+    const reply = cleanEmail(patch.replyTo);
+    if (patch.replyTo && !reply) throw new Error('Enter a valid reply-to email');
+    ops.replyTo = reply;
+  }
+  if (patch.storeUrls && typeof patch.storeUrls === 'object') {
+    ops.storeUrls = { ios: safeUrl(patch.storeUrls.ios), android: safeUrl(patch.storeUrls.android) };
+  }
+  if (patch.paymentLink !== undefined) {
+    const link = safeUrl(patch.paymentLink);
+    if (patch.paymentLink && !link) throw new Error('The payment link must start with https://');
+    ops.paymentLink = link;
+  }
+  if (patch.betaSeats !== undefined) ops.betaSeats = Math.max(1, Math.min(5000, Number(patch.betaSeats) || BETA_SEATS));
+  ops.updatedAt = new Date().toISOString();
+  saveJson(OPS_FILE, ops);
+  return opsSettings();
+}
+function normalizeWaitlist() {
+  const seen = new Set();
+  const cleaned = [];
+  waitlist.forEach(function (entry, index) {
+    if (!entry || typeof entry !== 'object') return;
+    const email = cleanEmail(entry.email);
+    if (!email || seen.has(email)) return;
+    seen.add(email);
+    const platform = entry.platform === 'android' ? 'android' : 'ios';
+    const at = entry.at || entry.createdAt || new Date().toISOString();
+    cleaned.push({
+      id: entry.id || crypto.createHash('sha1').update(email + platform).digest('hex').slice(0, 12),
+      email: email,
+      name: cleanText(entry.name, 80),
+      platform: platform,
+      country: /^[A-Z]{2}$/.test(String(entry.country || '')) ? entry.country : '',
+      source: cleanText(entry.source || 'website', 60),
+      status: ['new', 'invited', 'joined'].indexOf(entry.status) > -1 ? entry.status : 'new',
+      at: at,
+      createdAt: at,
+      invitedAt: entry.invitedAt || null,
+      joinedAt: entry.joinedAt || null,
+      emailStatus: entry.emailStatus || 'pending'
+    });
+  });
+  return cleaned.sort(function (a, b) { return new Date(a.at) - new Date(b.at); });
+}
+waitlist = normalizeWaitlist();
+function waitlistPosition(email, platform) {
+  const list = waitlist.filter(function (w) { return w.platform === platform; });
+  const at = list.findIndex(function (w) { return w.email === email; });
+  return at > -1 ? at + 1 : list.length;
+}
+function waitlistCount(platform) {
+  return waitlist.filter(function (w) { return w.platform === platform; }).length;
+}
+function publicSettings() {
+  const s = opsSettings();
+  return {
+    seats: s.betaSeats,
+    ios: { used: waitlistCount('ios'), left: Math.max(0, s.betaSeats - waitlistCount('ios')) },
+    android: { used: waitlistCount('android'), left: Math.max(0, s.betaSeats - waitlistCount('android')) },
+    storeUrls: s.storeUrls,
+    supportEmail: s.adminEmail,
+    paymentLink: s.paymentLink,
+    stripeReady: !!process.env.STRIPE_SECRET_KEY
+  };
+}
+function emailShell(title, body, ctaLabel, ctaUrl) {
+  const button = ctaLabel && ctaUrl ? '<a href="' + esc(ctaUrl) + '" style="display:inline-block;margin:24px 0 6px;padding:13px 20px;border-radius:8px;background:#c9f73c;color:#0a0c05;font:700 13px/1.2 Arial,sans-serif;text-decoration:none">' + esc(ctaLabel) + '</a>' : '';
+  return '<!doctype html><html><body style="margin:0;background:#f3f2ec;color:#10140f;font-family:Arial,sans-serif">' +
+    '<div style="max-width:580px;margin:0 auto;padding:38px 20px">' +
+    '<div style="font:800 18px/1 Arial,sans-serif;letter-spacing:-.4px;margin-bottom:28px">KESTREL<span style="color:#5f6760;font-weight:400;font-size:11px;letter-spacing:.12em;margin-left:8px;text-transform:uppercase">Football Intelligence</span></div>' +
+    '<div style="background:#ffffff;border:1px solid #e2e1d9;border-radius:14px;padding:28px">' +
+    '<h1 style="margin:0 0 12px;font:700 27px/1.15 Arial,sans-serif;letter-spacing:-1px">' + esc(title) + '</h1>' +
+    '<div style="font:400 14px/1.7 Arial,sans-serif;color:#4d554e">' + body + '</div>' + button +
+    '<p style="margin:24px 0 0;border-top:1px solid #eceae2;padding-top:16px;font:400 11px/1.6 Arial,sans-serif;color:#7b827c">You are receiving this because you joined the Kestrel private beta. Reply to this message if you need anything.</p>' +
+    '</div><div style="margin-top:16px;font:400 10px/1.5 Arial,sans-serif;color:#8b918b">Kestrel · Football Intelligence · <a href="https://kestrel-football-intelligence.onrender.com" style="color:#7b827c">kestrel-football-intelligence.onrender.com</a></div></div></body></html>';
+}
+function queueEmail(message) {
+  const item = {
+    id: crypto.randomUUID(),
+    to: cleanEmail(message.to),
+    subject: cleanText(message.subject, 180),
+    html: String(message.html || ''),
+    text: String(message.text || '').slice(0, 12000),
+    kind: cleanText(message.kind || 'transactional', 40),
+    ref: cleanText(message.ref || '', 80),
+    at: new Date().toISOString(),
+    status: 'queued',
+    error: ''
+  };
+  if (!item.to) return Promise.resolve({ ok: false, error: 'Invalid recipient' });
+  outbox.push(item);
+  if (outbox.length > 500) outbox = outbox.slice(-500);
+  saveJson(OUTBOX_FILE, outbox);
+  if (!RESEND_KEY) {
+    item.error = 'Email provider not connected';
+    saveJson(OUTBOX_FILE, outbox);
+    return Promise.resolve({ ok: false, queued: true, item: item, error: item.error });
+  }
+  const settings = opsSettings();
+  const payload = { from: settings.fromEmail, to: [item.to], subject: item.subject, html: item.html, text: item.text };
+  if (settings.replyTo) payload.reply_to = settings.replyTo;
+  return fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: { 'Authorization': 'Bearer ' + RESEND_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(9000)
+  }).then(function (response) {
+    return response.json().catch(function () { return {}; }).then(function (data) {
+      if (!response.ok) throw new Error((data && data.message) || ('Resend HTTP ' + response.status));
+      item.status = 'sent';
+      item.providerId = data && data.id || '';
+      item.sentAt = new Date().toISOString();
+      saveJson(OUTBOX_FILE, outbox);
+      return { ok: true, item: item };
+    });
+  }).catch(function (error) {
+    item.status = 'failed';
+    item.error = String(error && error.message || error).slice(0, 240);
+    saveJson(OUTBOX_FILE, outbox);
+    return { ok: false, item: item, error: item.error };
+  });
+}
+function ownerEmail(subject, title, body, kind) {
+  const settings = opsSettings();
+  if (!settings.adminEmail) return Promise.resolve({ ok: false, queued: false, error: 'Notification email not set' });
+  return queueEmail({ to: settings.adminEmail, subject: subject, html: emailShell(title, body), text: title + '\n\n' + body.replace(/<[^>]+>/g, ' '), kind: kind || 'owner' });
+}
+function sendBetaWelcome(entry) {
+  const settings = opsSettings();
+  const platform = entry.platform === 'android' ? 'Android' : 'iOS';
+  const position = waitlistPosition(entry.email, entry.platform);
+  const body = '<p>Hello' + (entry.name ? ' ' + esc(entry.name) : '') + ',</p>' +
+    '<p>Your place is confirmed. You are <strong>#' + position + '</strong> on the ' + platform + ' private-beta list.</p>' +
+    '<p>We are opening ' + settings.betaSeats + ' seats per platform. When your build is ready, we will send the direct TestFlight or Google Play internal-test link to this address.</p>' +
+    '<p style="padding:12px 0;border-top:1px solid #eceae2;border-bottom:1px solid #eceae2"><strong>What happens next</strong><br>1. We review the list in order.<br>2. You receive a direct install link.<br>3. Your Kestrel account unlocks after activation.</p>' +
+    '<p>No noise. Just the build and the occasional product note.</p>';
+  return queueEmail({
+    to: entry.email,
+    subject: 'You are on the Kestrel private beta',
+    html: emailShell('Your seat is reserved.', body, 'See the mobile build', PUBLIC_BASE ? PUBLIC_BASE + '/#/apps' : ''),
+    text: 'You are #' + position + ' on the ' + platform + ' Kestrel private beta list. We will send your direct install link soon.',
+    kind: 'beta-welcome',
+    ref: entry.id
+  });
+}
+function sendBetaOwnerNotice(entry) {
+  const platform = entry.platform === 'android' ? 'Android' : 'iOS';
+  const body = '<p><strong>' + esc(entry.email) + '</strong> joined the ' + platform + ' beta list.</p>' +
+    '<p>Name: ' + esc(entry.name || '—') + '<br>Country: ' + esc(entry.country || 'Unknown') + '<br>Source: ' + esc(entry.source) + '<br>Position: #' + waitlistPosition(entry.email, entry.platform) + '</p>' +
+    '<p>Open the owner console to review the list, invite testers and send store links.</p>';
+  return ownerEmail('New Kestrel beta request — ' + entry.email, 'A new beta request.', body, 'beta-owner');
+}
+function findUserByEmail(email) {
+  const matches = Object.values(subs.users || {}).filter(function (u) { return cleanEmail(u.email) === email; });
+  if (!matches.length) return null;
+  return matches.filter(function (u) { return subView(u).active; })[0] || matches.sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); })[0];
+}
+function createUserForEmail(email, name) {
+  const user = {
+    id: crypto.randomUUID(),
+    createdAt: Date.now(),
+    name: cleanText(name, 80),
+    email: cleanEmail(email),
+    subscription: { status: 'inactive', plan: 'none', startedAt: Date.now(), endsAt: 0 }
+  };
+  subs.users[user.id] = user;
+  saveJson(SUBS_FILE, subs);
+  return user;
+}
+function pruneAuthTokens() {
+  const cutoff = Date.now() - 86400000;
+  authTokens = authTokens.filter(function (t) { return t.expiresAt > cutoff; });
+}
+function issueMagicToken(email) {
+  pruneAuthTokens();
+  const raw = crypto.randomBytes(32).toString('hex');
+  const token = { hash: crypto.createHash('sha256').update(raw).digest('hex'), email: email, expiresAt: Date.now() + 30 * 60000, used: false, createdAt: new Date().toISOString() };
+  authTokens.push(token);
+  saveJson(AUTH_FILE, authTokens);
+  return raw;
+}
+function baseUrl(req) {
+  if (PUBLIC_BASE) return PUBLIC_BASE;
+  const proto = requestIsSecure(req) ? 'https' : 'http';
+  const host = String(req.headers['x-forwarded-host'] || req.headers.host || ('localhost:' + PORT)).split(',')[0].trim();
+  return proto + '://' + host;
+}
+function magicLink(raw, req) {
+  return baseUrl(req) + '/auth?token=' + encodeURIComponent(raw);
+}
+function sendMagicLink(user, req) {
+  const raw = issueMagicToken(cleanEmail(user.email));
+  const url = magicLink(raw, req);
+  return queueEmail({
+    to: user.email,
+    subject: 'Your Kestrel sign-in link',
+    html: emailShell('Sign in to Kestrel.', '<p>Use the button below to open your account. This link is valid for 30 minutes and can only be used once.</p><p>If you did not request it, you can ignore this email.</p>', 'Open my account', url),
+    text: 'Sign in to Kestrel: ' + url + ' (valid 30 minutes)',
+    kind: 'magic-link',
+    ref: user.id
+  });
+}
+function sendMemberWelcome(user, plan, rawLink, req) {
+  const p = PLANS[plan] || PLANS['pro-monthly'];
+  const link = rawLink || (user.email ? magicLink(issueMagicToken(user.email), req) : '');
+  return queueEmail({
+    to: user.email,
+    subject: 'Kestrel access is active',
+    html: emailShell('The workbench is open.', '<p>Your <strong>' + esc(p.label) + '</strong> access is active.</p><p>Player database, live centre, Intelligence Lab, AI Scout, shortlists and reports are now available on your account.</p><p>Keep this email: the button below signs you in on any device.</p>', 'Open my account', link),
+    text: 'Your Kestrel ' + p.label + ' access is active. Sign in: ' + link,
+    kind: 'member-welcome',
+    ref: user.id
+  });
+}
+function subIsActive(user) { return !!(user && subView(user).active); }
+let analyticsLastWrite = 0;
+function recordVisit(req, res, options) {
+  try {
+    options = options || {};
+    const pathName = String(options.path || '').split('?')[0].slice(0, 120);
+    if (!pathName || pathName === '/api/health' || pathName === '/api/data-version' || pathName.indexOf('/api/admin') === 0) return;
+    const day = isoDay();
+    if (!analytics.days[day]) analytics.days[day] = { views: 0, visitors: {}, users: {}, countries: {}, paths: {}, signups: 0 };
+    const bucket = analytics.days[day];
+    bucket.views += 1;
+    bucket.paths[pathName] = (bucket.paths[pathName] || 0) + 1;
+    const country = countryOf(req);
+    if (country) {
+      bucket.countries[country] = (bucket.countries[country] || 0) + 1;
+      if (!analytics.countries) analytics.countries = {};
+      analytics.countries[country] = (analytics.countries[country] || 0) + 1;
+    }
+    const vid = visitorId(req, res);
+    if (vid) bucket.visitors[vid] = 1;
+    if (options.user && options.user.id) bucket.users[options.user.id] = 1;
+    const keys = Object.keys(analytics.days).sort();
+    while (keys.length > 180) { delete analytics.days[keys.shift()]; }
+    analytics.updatedAt = Date.now();
+    const now = Date.now();
+    if (now - analyticsLastWrite > 700 || options.force) { analyticsLastWrite = now; saveJson(ANALYTICS_FILE, analytics); }
+  } catch (e) {}
+}
+function touchUser(user, req) {
+  if (!user) return;
+  const country = countryOf(req);
+  if (country) user.country = country;
+  user.lastSeen = Date.now();
+  if (!user.firstSeen) user.firstSeen = user.createdAt || user.lastSeen;
+  saveJson(SUBS_FILE, subs);
+}
+/* ---------- owner-only operations console ---------- */
+const adminAttempts = new Map();
+const waitAttempts = new Map();
+const magicAttempts = new Map();
+function rateLimit(map, key, max, windowMs) {
+  const now = Date.now();
+  const previous = (map.get(key) || []).filter(function (t) { return now - t < windowMs; });
+  if (previous.length >= max) { map.set(key, previous); return true; }
+  previous.push(now);
+  map.set(key, previous);
+  if (map.size > 600) {
+    for (const entry of map) { if (!entry[1].some(function (t) { return now - t < windowMs; })) map.delete(entry[0]); }
+  }
+  return false;
+}
+function requestIp(req) {
+  return String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'local').split(',')[0].trim();
+}
+function adminSignature(expires) {
+  return crypto.createHmac('sha256', OPS_PASSWORD).update('kestrel-ops:' + expires).digest('base64url');
+}
+function issueAdminSession(req, res) {
+  const expires = Date.now() + 12 * 3600000;
+  const token = String(expires) + '.' + adminSignature(expires);
+  setPrivateCookie(req, res, OPS_COOKIE, token, 43200, 'Strict');
+  return expires;
+}
+function isAdmin(req) {
+  const token = parseCookies(req)[OPS_COOKIE] || '';
+  const point = token.indexOf('.');
+  if (point < 1) return false;
+  const expires = Number(token.slice(0, point));
+  const signature = token.slice(point + 1);
+  if (!expires || expires < Date.now()) return false;
+  const expected = adminSignature(expires);
+  if (signature.length !== expected.length) return false;
+  try { return crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected)); } catch (e) { return false; }
+}
+function requireAdmin(req, res) {
+  if (isAdmin(req)) return true;
+  sendJson(res, 401, { ok: false, error: 'Owner sign-in required' });
+  return false;
+}
+function planMonthly(planId) {
+  const plan = PLANS[planId];
+  if (!plan) return 0;
+  return plan.interval === 'year' ? Math.round(plan.amount / 12) : plan.amount;
+}
+function aggregateCountries() {
+  const totals = {};
+  Object.keys(analytics.days || {}).forEach(function (day) {
+    const countries = analytics.days[day].countries || {};
+    Object.keys(countries).forEach(function (code) { totals[code] = (totals[code] || 0) + countries[code]; });
+  });
+  Object.keys(analytics.countries || {}).forEach(function (code) { totals[code] = Math.max(totals[code] || 0, analytics.countries[code]); });
+  return Object.keys(totals).map(function (code) { return { code: code, count: totals[code] }; }).sort(function (a, b) { return b.count - a.count; }).slice(0, 16);
+}
+function dailySeries(days) {
+  const series = [];
+  const now = new Date();
+  for (let offset = days - 1; offset >= 0; offset -= 1) {
+    const date = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - offset));
+    const key = date.toISOString().slice(0, 10);
+    const bucket = analytics.days[key] || {};
+    series.push({
+      date: key,
+      signups: waitlist.filter(function (w) { return isoDay(w.at) === key; }).length,
+      visits: Number(bucket.views) || 0,
+      visitors: Object.keys(bucket.visitors || {}).length,
+      users: Object.keys(bucket.users || {}).length
+    });
+  }
+  return series;
+}
+function adminSummary() {
+  const now = Date.now();
+  const settings = opsSettings();
+  const users = Object.values(subs.users || {});
+  const active = users.filter(function (u) { return subView(u).active; });
+  const today = isoDay();
+  const week = Date.now() - 7 * 86400000;
+  const waitlistByCountry = {};
+  waitlist.forEach(function (w) { if (w.country) waitlistByCountry[w.country] = (waitlistByCountry[w.country] || 0) + 1; });
+  const memberCountries = {};
+  active.forEach(function (u) { if (u.country) memberCountries[u.country] = (memberCountries[u.country] || 0) + 1; });
+  const countries = aggregateCountries().map(function (row) {
+    return { code: row.code, count: row.count, signups: waitlistByCountry[row.code] || 0, members: memberCountries[row.code] || 0 };
+  });
+  Object.keys(waitlistByCountry).forEach(function (code) {
+    if (!countries.some(function (c) { return c.code === code; })) countries.push({ code: code, count: 0, signups: waitlistByCountry[code], members: memberCountries[code] || 0 });
+  });
+  countries.sort(function (a, b) { return (b.count + b.signups) - (a.count + a.signups); });
+  const series = dailySeries(14);
+  const todayBucket = analytics.days[today] || {};
+  const todayUsers = Object.keys(todayBucket.users || {}).length;
+  const last7Visitors = {};
+  Object.keys(analytics.days || {}).forEach(function (day) {
+    if (new Date(day + 'T00:00:00Z').getTime() >= week) Object.keys(analytics.days[day].visitors || {}).forEach(function (id) { last7Visitors[id] = 1; });
+  });
+  const paths = {};
+  Object.keys(analytics.days || {}).forEach(function (day) {
+    Object.keys(analytics.days[day].paths || {}).forEach(function (path) { paths[path] = (paths[path] || 0) + analytics.days[day].paths[path]; });
+  });
+  const members = active.map(function (u) {
+    const view = subView(u);
+    return { id: u.id, name: u.name || '', email: u.email || '', country: u.country || '', plan: view.plan, renewsAt: view.endsAt, startedAt: view.startedAt, cancelAtPeriodEnd: view.cancelAtPeriodEnd, createdAt: u.createdAt };
+  }).sort(function (a, b) { return (b.startedAt || 0) - (a.startedAt || 0); });
+  const outboxSummary = { queued: 0, sent: 0, failed: 0 };
+  outbox.forEach(function (mail) { if (outboxSummary[mail.status] !== undefined) outboxSummary[mail.status] += 1; });
+  const requests = Array.isArray(ops.requests) ? ops.requests.slice(-30).reverse() : [];
+  return {
+    ok: true,
+    generatedAt: new Date().toISOString(),
+    beta: {
+      total: waitlist.length,
+      ios: waitlistCount('ios'),
+      android: waitlistCount('android'),
+      seats: settings.betaSeats,
+      new: waitlist.filter(function (w) { return w.status === 'new'; }).length,
+      invited: waitlist.filter(function (w) { return w.status === 'invited'; }).length,
+      joined: waitlist.filter(function (w) { return w.status === 'joined'; }).length,
+      today: waitlist.filter(function (w) { return isoDay(w.at) === today; }).length,
+      week: waitlist.filter(function (w) { return new Date(w.at).getTime() >= week; }).length,
+      recent: waitlist.slice().sort(function (a, b) { return new Date(b.at) - new Date(a.at); }).slice(0, 40)
+    },
+    members: {
+      total: users.length,
+      active: active.length,
+      activeToday: todayUsers,
+      visitors7: Object.keys(last7Visitors).length,
+      mrr: active.reduce(function (sum, u) { return sum + planMonthly(subView(u).plan); }, 0),
+      list: members.slice(0, 250)
+    },
+    traffic: { visitsToday: Number(todayBucket.views) || 0, series: series, countries: countries.slice(0, 16), paths: Object.keys(paths).map(function (path) { return { path: path, count: paths[path] }; }).sort(function (a, b) { return b.count - a.count; }).slice(0, 8) },
+    email: {
+      configured: !!RESEND_KEY,
+      owner: settings.adminEmail,
+      from: settings.fromEmail,
+      replyTo: settings.replyTo,
+      outbox: outboxSummary,
+      recent: outbox.slice(-20).reverse().map(function (mail) { return { id: mail.id, to: mail.to, subject: mail.subject, kind: mail.kind, status: mail.status, at: mail.at, error: mail.error }; })
+    },
+    integrations: { stripe: !!process.env.STRIPE_SECRET_KEY, paymentLink: settings.paymentLink, demoPayments: process.env.DEMO_PAYMENTS === '1' },
+    settings: { betaSeats: settings.betaSeats, storeUrls: settings.storeUrls, adminEmail: settings.adminEmail, fromEmail: settings.fromEmail, replyTo: settings.replyTo, paymentLink: settings.paymentLink },
+    requests: requests.map(function (r) { return { id: r.id, name: r.name, email: r.email, plan: r.plan, country: r.country, at: r.at, status: r.status || 'new', note: r.note || '' }; })
+  };
+}
+function accessRequest(body, req) {
+  const email = cleanEmail(body.email);
+  if (!email) throw new Error('Enter a valid email');
+  const plan = PLANS[body.plan] ? body.plan : 'pro-monthly';
+  if (!Array.isArray(ops.requests)) ops.requests = [];
+  const existing = ops.requests.filter(function (r) { return r.email === email && r.status !== 'closed'; })[0];
+  if (existing) { existing.plan = plan; existing.at = new Date().toISOString(); }
+  else ops.requests.push({ id: crypto.randomUUID(), name: cleanText(body.name, 80), email: email, plan: plan, country: countryOf(req), at: new Date().toISOString(), status: 'new' });
+  saveJson(OPS_FILE, ops);
+  const planLabel = PLANS[plan].label;
+  const ownerBody = '<p><strong>' + esc(email) + '</strong> requested a payment link for <strong>' + esc(planLabel) + '</strong>.</p><p>Name: ' + esc(cleanText(body.name, 80) || '—') + '<br>Country: ' + esc(countryOf(req) || 'Unknown') + '</p><p>Open the owner console to send the secure payment link and activate the account.</p>';
+  ownerEmail('Payment request — ' + email, 'A plan request needs your attention.', ownerBody, 'payment-request');
+  return { ok: true, email: email, plan: plan };
+}
+function grantAccess(email, planId, name, req) {
+  const clean = cleanEmail(email);
+  const plan = PLANS[planId] || PLANS['pro-monthly'];
+  if (!clean) throw new Error('Enter a valid member email');
+  let user = findUserByEmail(clean);
+  if (!user) user = createUserForEmail(clean, name);
+  const now = Date.now();
+  user.name = cleanText(name || user.name, 80);
+  user.email = clean;
+  user.subscription = { status: 'active', plan: plan.id, startedAt: now, renewsAt: now + plan.days * 86400000, grantedBy: 'owner' };
+  saveJson(SUBS_FILE, subs);
+  if (Array.isArray(ops.requests)) {
+    ops.requests.forEach(function (r) { if (r.email === clean) r.status = 'activated'; });
+    saveJson(OPS_FILE, ops);
+  }
+  const welcome = sendMemberWelcome(user, plan.id, '', req);
+  return { user: user, welcome: welcome };
+}
+function waitlistInvite(entry, customUrl, req) {
+  const settings = opsSettings();
+  const platform = entry.platform === 'android' ? 'android' : 'ios';
+  const label = platform === 'android' ? 'Google Play' : 'TestFlight';
+  const url = safeUrl(customUrl) || settings.storeUrls[platform] || (baseUrl(req) + '/#/apps');
+  const direct = !!(safeUrl(customUrl) || settings.storeUrls[platform]);
+  const body = '<p>Hello' + (entry.name ? ' ' + esc(entry.name) : '') + ',</p>' +
+    '<p>Your Kestrel private-beta seat is ready. Use the button below to install the ' + label + ' build.</p>' +
+    '<p>' + (direct ? 'This is your direct install link.' : 'The direct store link will follow in a second message; the button opens the mobile page in the meantime.') + '</p>' +
+    '<p>After installing, sign in with <strong>' + esc(entry.email) + '</strong> to open your workspace.</p>';
+  const result = queueEmail({
+    to: entry.email,
+    subject: 'Your Kestrel beta access — ' + (platform === 'android' ? 'Android' : 'iOS'),
+    html: emailShell('Your build is ready.', body, direct ? 'Install Kestrel' : 'Open the mobile page', url),
+    text: 'Your Kestrel beta seat is ready. Install: ' + url,
+    kind: 'beta-invite',
+    ref: entry.id
+  });
+  entry.status = 'invited';
+  entry.invitedAt = new Date().toISOString();
+  entry.emailStatus = result && result.ok ? 'sent' : 'queued';
+  saveJson(WAIT_FILE, waitlist);
+  return result;
 }
 
 /* ---------- live matches: FotMob public match feed ---------- */
@@ -390,7 +942,8 @@ const server = http.createServer(async (req, res) => {
   const m = url.pathname.match(/^\/img\/player\/(\d+)\.png$/);
   if (m) return servePlayer(req, res, m[1]);
 
-  if (url.pathname === '/api/health') return sendJson(res, 200, { ok: true, app: 'kestrel', port: PORT, live: true, billing: process.env.STRIPE_SECRET_KEY ? 'stripe' : 'test', autoRefresh: AUTO_REFRESH });
+  if (url.pathname === '/api/health') return sendJson(res, 200, { ok: true, app: 'kestrel', port: PORT, live: true, billing: process.env.STRIPE_SECRET_KEY ? 'stripe' : 'unconfigured', email: RESEND_KEY ? 'resend' : 'unconfigured', autoRefresh: AUTO_REFRESH });
+  if (url.pathname === '/api/public-config') return sendJson(res, 200, Object.assign({ ok: true }, publicSettings()));
   if (url.pathname === '/api/data-version') {
     const v = readDataVersion();
     return sendJson(res, 200, { ok: true, version: v ? v.version : null, generated: v ? v.generated : null, leagues: v ? v.leagues : null, players: v ? v.players : null });
@@ -399,7 +952,16 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === '/api/live') return liveRoute(req, res, url);
   if (url.pathname === '/api/me') {
     const user = ensureUser(req, res);
+    touchUser(user, req);
+    recordVisit(req, res, { path: '/api/me', user: user });
     return sendJson(res, 200, mePayload(user));
+  }
+  if (url.pathname === '/api/track' && req.method === 'POST') {
+    try {
+      const body = await readBody(req);
+      recordVisit(req, res, { path: cleanText(body.path, 120) || '/', force: true });
+      return sendJson(res, 200, { ok: true });
+    } catch (e) { return sendJson(res, 400, { ok: false }); }
   }
   if (url.pathname === '/api/subscribe' && req.method === 'POST') {
     try {
@@ -407,30 +969,46 @@ const server = http.createServer(async (req, res) => {
       const body = await readBody(req);
       const plan = PLANS[body.plan];
       if (!plan) return sendJson(res, 400, { ok: false, error: 'Unknown plan' });
-      if (process.env.STRIPE_SECRET_KEY) {
-        const priceKey = { 'pro-monthly': 'STRIPE_PRICE_PRO_MONTHLY', 'pro-yearly': 'STRIPE_PRICE_PRO_YEARLY', 'club-monthly': 'STRIPE_PRICE_CLUB_MONTHLY' }[plan.id];
-        const price = process.env[priceKey];
-        if (!price) return sendJson(res, 503, { ok: false, error: 'Stripe price not configured' });
-        const form = new URLSearchParams();
-        form.set('mode', 'subscription');
-        form.set('line_items[0][price]', price);
-        form.set('line_items[0][quantity]', '1');
-        form.set('client_reference_id', user.id);
-        form.set('metadata[plan]', plan.id);
-        const base = process.env.PUBLIC_URL || ('http://localhost:' + PORT);
-        form.set('success_url', base + '/?billing=success&session_id={CHECKOUT_SESSION_ID}#/pricing');
-        form.set('cancel_url', base + '/?billing=cancel#/pricing');
-        if (body.email) form.set('customer_email', String(body.email).slice(0, 180));
-        const sr = await fetch('https://api.stripe.com/v1/checkout/sessions', {
-          method: 'POST',
-          headers: { 'Authorization': 'Bearer ' + process.env.STRIPE_SECRET_KEY, 'Content-Type': 'application/x-www-form-urlencoded' },
-          body: form.toString()
+      const settings = opsSettings();
+      if (!process.env.STRIPE_SECRET_KEY) {
+        if (settings.paymentLink) return sendJson(res, 200, { ok: true, url: settings.paymentLink, external: true });
+        if (process.env.DEMO_PAYMENTS === '1') return sendJson(res, 200, { ok: true, demo: true, plan: plan, message: 'Test mode — no charge.' });
+        return sendJson(res, 503, {
+          ok: false, code: 'PAYMENT_SETUP',
+          error: 'Secure checkout is being activated. Request a private payment link and we will send it to your email.'
         });
-        const sj = await sr.json();
-        if (!sr.ok) return sendJson(res, 502, { ok: false, error: (sj.error && sj.error.message) || 'Stripe error' });
-        return sendJson(res, 200, { ok: true, url: sj.url, stripe: true });
       }
-      return sendJson(res, 200, { ok: true, demo: true, plan, message: 'Test mode — no charge. Connect Stripe keys for live billing.' });
+      const form = new URLSearchParams();
+      form.set('mode', 'subscription');
+      const priceKey = { 'pro-monthly': 'STRIPE_PRICE_PRO_MONTHLY', 'pro-yearly': 'STRIPE_PRICE_PRO_YEARLY', 'club-monthly': 'STRIPE_PRICE_CLUB_MONTHLY' }[plan.id];
+      const configuredPrice = process.env[priceKey];
+      if (configuredPrice) {
+        form.set('line_items[0][price]', configuredPrice);
+      } else {
+        form.set('line_items[0][price_data][currency]', plan.currency.toLowerCase());
+        form.set('line_items[0][price_data][unit_amount]', String(Math.round(plan.amount * 100)));
+        form.set('line_items[0][price_data][product_data][name]', 'Kestrel ' + plan.label);
+        form.set('line_items[0][price_data][recurring][interval]', plan.interval);
+      }
+      form.set('line_items[0][quantity]', '1');
+      form.set('client_reference_id', user.id);
+      form.set('metadata[plan]', plan.id);
+      form.set('subscription_data[metadata][plan]', plan.id);
+      form.set('subscription_data[metadata][user_id]', user.id);
+      form.set('allow_promotion_codes', 'true');
+      const base = baseUrl(req);
+      form.set('success_url', base + '/?billing=success&session_id={CHECKOUT_SESSION_ID}#/account');
+      form.set('cancel_url', base + '/?billing=cancel#/pricing');
+      const email = cleanEmail(body.email);
+      if (email) form.set('customer_email', email);
+      const sr = await fetch('https://api.stripe.com/v1/checkout/sessions', {
+        method: 'POST',
+        headers: { 'Authorization': 'Bearer ' + process.env.STRIPE_SECRET_KEY, 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: form.toString()
+      });
+      const sj = await sr.json();
+      if (!sr.ok) return sendJson(res, 502, { ok: false, error: (sj.error && sj.error.message) || 'Stripe error' });
+      return sendJson(res, 200, { ok: true, url: sj.url, stripe: true });
     } catch (e) {
       return sendJson(res, 400, { ok: false, error: 'Bad request' });
     }
@@ -452,6 +1030,7 @@ const server = http.createServer(async (req, res) => {
       const plan = PLANS[(sj.metadata && sj.metadata.plan) || 'pro-monthly'];
       if (!plan) return sendJson(res, 400, { ok: false, error: 'Unknown plan' });
       if (user.subscription && user.subscription.stripeSession === sessionId && user.subscription.status === 'active') return sendJson(res, 200, mePayload(user));
+      const wasActive = subView(user).active;
       const now = Date.now();
       user.subscription = {
         status: 'active', plan: plan.id, startedAt: now,
@@ -460,8 +1039,12 @@ const server = http.createServer(async (req, res) => {
         stripeCustomer: sj.customer || null,
         stripeSubscription: sj.subscription || null
       };
-      if (sj.customer_details && sj.customer_details.email) user.email = String(sj.customer_details.email).slice(0, 180);
+      const customerEmail = cleanEmail(sj.customer_details && sj.customer_details.email);
+      if (customerEmail) user.email = customerEmail;
       saveJson(SUBS_FILE, subs);
+      if (!wasActive && user.email) {
+        sendMemberWelcome(user, plan.id, '', req).catch(function () {});
+      }
       return sendJson(res, 200, Object.assign(mePayload(user), { activated: true }));
     } catch (e) {
       return sendJson(res, 400, { ok: false, error: 'Could not verify checkout' });
@@ -469,7 +1052,7 @@ const server = http.createServer(async (req, res) => {
   }
   if (url.pathname === '/api/activate' && req.method === 'POST') {
     try {
-      if (process.env.STRIPE_SECRET_KEY && !process.env.DEMO_PAYMENTS) return sendJson(res, 403, { ok: false, error: 'Use Stripe Checkout' });
+      if (process.env.DEMO_PAYMENTS !== '1' || process.env.STRIPE_SECRET_KEY) return sendJson(res, 403, { ok: false, error: 'Use Stripe Checkout' });
       const user = ensureUser(req, res);
       const body = await readBody(req);
       const plan = PLANS[body.plan];
@@ -503,25 +1086,263 @@ const server = http.createServer(async (req, res) => {
       }
       s.cancelAtPeriodEnd = true;
     }
-    else if (s.status === 'trialing') { s.status = 'cancelled'; s.endsAt = Date.now(); }
     user.subscription = s;
     saveJson(SUBS_FILE, subs);
     return sendJson(res, 200, mePayload(user));
   }
   if (url.pathname === '/api/waitlist' && req.method === 'POST') {
     try {
+      if (rateLimit(waitAttempts, requestIp(req), 12, 3600000)) return sendJson(res, 429, { ok: false, error: 'Too many attempts. Try again later.' });
       const body = await readBody(req);
-      const email = String(body.email || '').trim().toLowerCase();
-      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return sendJson(res, 400, { ok: false, error: 'Enter a valid email' });
+      const email = cleanEmail(body.email);
+      if (!email) return sendJson(res, 400, { ok: false, error: 'Enter a valid email' });
       const platform = body.platform === 'android' ? 'android' : 'ios';
-      if (!waitlist.some(w => w.email === email)) {
-        waitlist.push({ email, platform, at: new Date().toISOString() });
+      const settings = opsSettings();
+      const existing = waitlist.filter(function (w) { return w.email === email; })[0];
+      if (existing) {
+        if (body.name) existing.name = cleanText(body.name, 80);
+        if (!existing.country) existing.country = countryOf(req);
         saveJson(WAIT_FILE, waitlist);
+        return sendJson(res, 200, {
+          ok: true, duplicate: true, platform: existing.platform,
+          position: waitlistPosition(existing.email, existing.platform),
+          seats: { used: waitlistCount(existing.platform), total: settings.betaSeats, left: Math.max(0, settings.betaSeats - waitlistCount(existing.platform)) },
+          emailSent: existing.emailStatus === 'sent',
+          message: existing.emailStatus === 'sent' ? 'You already have a seat. Check your inbox for the install link.' : 'You already have a seat. We will send your install link to this address.'
+        });
       }
-      return sendJson(res, 200, { ok: true, position: waitlist.filter(w => w.platform === platform).length, platform });
+      if (waitlistCount(platform) >= settings.betaSeats) {
+        return sendJson(res, 409, { ok: false, full: true, error: 'This platform is full. Join the other platform or contact us for the next wave.' });
+      }
+      const entry = {
+        id: crypto.createHash('sha1').update(email + platform).digest('hex').slice(0, 12),
+        email: email,
+        name: cleanText(body.name, 80),
+        platform: platform,
+        country: countryOf(req),
+        source: cleanText(body.source || 'website', 60),
+        status: 'new',
+        at: new Date().toISOString(),
+        createdAt: new Date().toISOString(),
+        invitedAt: null,
+        joinedAt: null,
+        emailStatus: 'pending'
+      };
+      waitlist.push(entry);
+      saveJson(WAIT_FILE, waitlist);
+      const day = isoDay();
+      if (!analytics.days[day]) analytics.days[day] = { views: 0, visitors: {}, users: {}, countries: {}, paths: {}, signups: 0 };
+      analytics.days[day].signups = (analytics.days[day].signups || 0) + 1;
+      saveJson(ANALYTICS_FILE, analytics);
+      const welcome = sendBetaWelcome(entry);
+      const owner = sendBetaOwnerNotice(entry);
+      const result = await Promise.allSettled([welcome, owner]);
+      const welcomeResult = result[0] && result[0].value ? result[0].value : null;
+      entry.emailStatus = welcomeResult && welcomeResult.ok ? 'sent' : 'queued';
+      saveJson(WAIT_FILE, waitlist);
+      return sendJson(res, 200, {
+        ok: true,
+        platform: platform,
+        position: waitlistPosition(entry.email, platform),
+        seats: { used: waitlistCount(platform), total: settings.betaSeats, left: Math.max(0, settings.betaSeats - waitlistCount(platform)) },
+        emailSent: !!(welcomeResult && welcomeResult.ok),
+        message: welcomeResult && welcomeResult.ok ? 'Seat confirmed. Check your inbox.' : 'Seat confirmed. We will send your install link by email.'
+      });
     } catch (e) {
-      return sendJson(res, 400, { ok: false, error: 'Bad request' });
+      return sendJson(res, 400, { ok: false, error: 'Could not save your request' });
     }
+  }
+  if (url.pathname === '/api/access-request' && req.method === 'POST') {
+    try {
+      if (rateLimit(waitAttempts, 'access:' + requestIp(req), 8, 3600000)) return sendJson(res, 429, { ok: false, error: 'Too many attempts. Try again later.' });
+      const body = await readBody(req);
+      const request = accessRequest(body, req);
+      return sendJson(res, 200, { ok: true, requested: true, plan: request.plan, email: request.email });
+    } catch (e) {
+      return sendJson(res, 400, { ok: false, error: e.message || 'Could not send your request' });
+    }
+  }
+  if (url.pathname === '/api/auth/magic' && req.method === 'POST') {
+    try {
+      if (rateLimit(magicAttempts, requestIp(req), 6, 3600000)) return sendJson(res, 429, { ok: false, error: 'Too many attempts. Try again later.' });
+      const body = await readBody(req);
+      const email = cleanEmail(body.email);
+      if (!email) return sendJson(res, 400, { ok: false, error: 'Enter a valid email' });
+      const user = findUserByEmail(email);
+      if (user) sendMagicLink(user, req).catch(function () {});
+      return sendJson(res, 200, { ok: true, sent: !!user, message: 'If this email belongs to a Kestrel account, a sign-in link is on its way.' });
+    } catch (e) {
+      return sendJson(res, 400, { ok: false, error: 'Could not send the sign-in link' });
+    }
+  }
+
+
+  if (url.pathname === '/auth') {
+    const raw = url.searchParams.get('token') || '';
+    const hash = crypto.createHash('sha256').update(raw).digest('hex');
+    const token = authTokens.filter(function (t) { return t.hash === hash && !t.used && t.expiresAt > Date.now(); })[0];
+    if (!token) {
+      res.writeHead(302, { Location: baseUrl(req) + '/?auth=invalid#/account' });
+      return res.end();
+    }
+    const user = findUserByEmail(token.email);
+    if (!user) {
+      res.writeHead(302, { Location: baseUrl(req) + '/?auth=invalid#/account' });
+      return res.end();
+    }
+    token.used = true;
+    token.usedAt = new Date().toISOString();
+    saveJson(AUTH_FILE, authTokens);
+    setPrivateCookie(req, res, 'kestrel_uid', user.id, 31536000, 'Lax');
+    res.writeHead(302, { Location: baseUrl(req) + '/?auth=ok#/account' });
+    return res.end();
+  }
+
+  if (url.pathname === '/api/logout' && req.method === 'POST') {
+    setPrivateCookie(req, res, 'kestrel_uid', '', 0, 'Lax');
+    return sendJson(res, 200, { ok: true });
+  }
+  if (url.pathname === '/api/admin/login' && req.method === 'POST') {
+    try {
+      if (rateLimit(adminAttempts, requestIp(req), 7, 900000)) return sendJson(res, 429, { ok: false, error: 'Too many attempts. Wait 15 minutes.' });
+      const body = await readBody(req);
+      const supplied = Buffer.from(String(body.password || ''));
+      const expected = Buffer.from(OPS_PASSWORD);
+      const valid = supplied.length === expected.length && crypto.timingSafeEqual(supplied, expected);
+      if (!valid) return sendJson(res, 401, { ok: false, error: 'Incorrect password' });
+      const expires = issueAdminSession(req, res);
+      return sendJson(res, 200, { ok: true, expires: expires });
+    } catch (e) { return sendJson(res, 400, { ok: false, error: 'Bad request' }); }
+  }
+  if (url.pathname === '/api/admin/logout' && req.method === 'POST') {
+    setPrivateCookie(req, res, OPS_COOKIE, '', 0, 'Strict');
+    return sendJson(res, 200, { ok: true });
+  }
+  if (url.pathname === '/api/admin/me') {
+    if (!isAdmin(req)) return sendJson(res, 401, { ok: false, error: 'Owner sign-in required' });
+    return sendJson(res, 200, { ok: true, signedIn: true });
+  }
+  if (url.pathname === '/api/admin/summary') {
+    if (!requireAdmin(req, res)) return;
+    return sendJson(res, 200, adminSummary());
+  }
+  if (url.pathname === '/api/admin/waitlist') {
+    if (!requireAdmin(req, res)) return;
+    const q = cleanText(url.searchParams.get('q'), 100).toLowerCase();
+    const platform = url.searchParams.get('platform');
+    const status = url.searchParams.get('status');
+    const rows = waitlist.filter(function (w) {
+      if (platform && platform !== 'all' && w.platform !== platform) return false;
+      if (status && status !== 'all' && w.status !== status) return false;
+      if (q && (w.email + ' ' + w.name + ' ' + w.country).toLowerCase().indexOf(q) === -1) return false;
+      return true;
+    }).slice().sort(function (a, b) { return new Date(b.at) - new Date(a.at); });
+    return sendJson(res, 200, { ok: true, total: rows.length, rows: rows, seats: opsSettings().betaSeats, counts: { ios: waitlistCount('ios'), android: waitlistCount('android') } });
+  }
+  if (url.pathname === '/api/admin/invite' && req.method === 'POST') {
+    if (!requireAdmin(req, res)) return;
+    try {
+      const body = await readBody(req);
+      const email = cleanEmail(body.email);
+      if (!email) return sendJson(res, 400, { ok: false, error: 'Enter a valid email' });
+      let entry = waitlist.filter(function (w) { return w.email === email; })[0];
+      if (!entry) {
+        entry = { id: crypto.randomUUID(), email: email, name: cleanText(body.name, 80), platform: body.platform === 'android' ? 'android' : 'ios', country: '', source: 'owner', status: 'new', at: new Date().toISOString(), createdAt: new Date().toISOString(), invitedAt: null, joinedAt: null, emailStatus: 'pending' };
+        waitlist.push(entry);
+      }
+      const result = await waitlistInvite(entry, body.url, req);
+      saveJson(WAIT_FILE, waitlist);
+      return sendJson(res, 200, { ok: true, sent: !!(result && result.ok), queued: !!(result && result.queued), error: result && !result.ok ? (result.error || 'Email queued') : '' });
+    } catch (e) { return sendJson(res, 400, { ok: false, error: e.message || 'Invite failed' }); }
+  }
+  if (url.pathname === '/api/admin/grant' && req.method === 'POST') {
+    if (!requireAdmin(req, res)) return;
+    try {
+      const body = await readBody(req);
+      const granted = grantAccess(body.email, body.plan, body.name, req);
+      await granted.welcome;
+      return sendJson(res, 200, { ok: true, member: { email: granted.user.email, plan: subView(granted.user).plan, active: subView(granted.user).active } });
+    } catch (e) { return sendJson(res, 400, { ok: false, error: e.message || 'Could not activate member' }); }
+  }
+  if (url.pathname === '/api/admin/revoke' && req.method === 'POST') {
+    if (!requireAdmin(req, res)) return;
+    try {
+      const body = await readBody(req);
+      const user = findUserByEmail(cleanEmail(body.email));
+      if (!user) return sendJson(res, 404, { ok: false, error: 'Member not found' });
+      user.subscription = Object.assign({}, user.subscription, { status: 'cancelled', endsAt: Date.now() });
+      saveJson(SUBS_FILE, subs);
+      return sendJson(res, 200, { ok: true });
+    } catch (e) { return sendJson(res, 400, { ok: false, error: 'Could not revoke access' }); }
+  }
+  if (url.pathname === '/api/admin/mark' && req.method === 'POST') {
+    if (!requireAdmin(req, res)) return;
+    try {
+      const body = await readBody(req);
+      const email = cleanEmail(body.email);
+      const entry = waitlist.filter(function (w) { return w.email === email; })[0];
+      if (!entry) return sendJson(res, 404, { ok: false, error: 'Beta request not found' });
+      const status = ['new', 'invited', 'joined'].indexOf(body.status) > -1 ? body.status : entry.status;
+      entry.status = status;
+      if (status === 'joined') entry.joinedAt = new Date().toISOString();
+      saveJson(WAIT_FILE, waitlist);
+      return sendJson(res, 200, { ok: true });
+    } catch (e) { return sendJson(res, 400, { ok: false, error: 'Could not update beta list' }); }
+  }
+  if (url.pathname === '/api/admin/settings' && req.method === 'POST') {
+    if (!requireAdmin(req, res)) return;
+    try {
+      const body = await readBody(req);
+      const settings = saveOpsSettings(body);
+      return sendJson(res, 200, { ok: true, settings: settings, emailConfigured: !!RESEND_KEY });
+    } catch (e) { return sendJson(res, 400, { ok: false, error: e.message || 'Could not save settings' }); }
+  }
+  if (url.pathname === '/api/admin/test-email' && req.method === 'POST') {
+    if (!requireAdmin(req, res)) return;
+    try {
+      const settings = opsSettings();
+      if (!settings.adminEmail) return sendJson(res, 400, { ok: false, error: 'Add your notification email first' });
+      const result = await ownerEmail('Kestrel owner email test', 'Email delivery is working.', '<p>This is a test from your Kestrel owner console.</p><p>New beta requests, payment requests and member activity will arrive at this address.</p>', 'test');
+      return sendJson(res, 200, { ok: !!result.ok, queued: !!result.queued, error: result.error || '' });
+    } catch (e) { return sendJson(res, 400, { ok: false, error: 'Could not send test email' }); }
+  }
+  if (url.pathname === '/api/admin/request' && req.method === 'POST') {
+    if (!requireAdmin(req, res)) return;
+    try {
+      const body = await readBody(req);
+      if (!Array.isArray(ops.requests)) ops.requests = [];
+      const request = ops.requests.filter(function (r) { return r.id === body.id; })[0];
+      if (!request) return sendJson(res, 404, { ok: false, error: 'Request not found' });
+      request.status = ['new', 'contacted', 'paid', 'closed'].indexOf(body.status) > -1 ? body.status : 'new';
+      saveJson(OPS_FILE, ops);
+      return sendJson(res, 200, { ok: true });
+    } catch (e) { return sendJson(res, 400, { ok: false, error: 'Could not update request' }); }
+  }
+  if (url.pathname === '/api/admin/export') {
+    if (!requireAdmin(req, res)) return;
+    const cols = ['email', 'name', 'platform', 'country', 'status', 'at', 'invitedAt', 'source'];
+    const csv = [cols.join(',')].concat(waitlist.map(function (w) {
+      return cols.map(function (col) { return '"' + String(w[col] == null ? '' : w[col]).replace(/"/g, '""') + '"'; }).join(',');
+    })).join('\n');
+    res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="kestrel-beta-list.csv"', 'Cache-Control': 'no-store' });
+    return res.end('\ufeff' + csv);
+  }
+  if (url.pathname === '/api/billing/portal' && req.method === 'POST') {
+    if (!process.env.STRIPE_SECRET_KEY) return sendJson(res, 400, { ok: false, error: 'Billing is not configured' });
+    const user = ensureUser(req, res);
+    const customer = user.subscription && user.subscription.stripeCustomer;
+    if (!customer) return sendJson(res, 400, { ok: false, error: 'No Stripe customer on this account' });
+    try {
+      const form = new URLSearchParams();
+      form.set('customer', customer);
+      form.set('return_url', baseUrl(req) + '/#/account');
+      const sr = await fetch('https://api.stripe.com/v1/billing_portal/sessions', {
+        method: 'POST', headers: { 'Authorization': 'Bearer ' + process.env.STRIPE_SECRET_KEY, 'Content-Type': 'application/x-www-form-urlencoded' }, body: form.toString()
+      });
+      const sj = await sr.json();
+      if (!sr.ok) return sendJson(res, 502, { ok: false, error: (sj.error && sj.error.message) || 'Stripe error' });
+      return sendJson(res, 200, { ok: true, url: sj.url });
+    } catch (e) { return sendJson(res, 502, { ok: false, error: 'Could not open billing portal' }); }
   }
 
   try {

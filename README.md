@@ -41,17 +41,21 @@ The Blueprint defaults to Render's free plan, which sleeps after inactivity; use
 - **Competitions** — league tables, xG context, team pages and squads across 33 competitions, including **Botola Pro (Morocco)**, **Egyptian Premier League**, **Tunisian Ligue 1**, **Algerian Ligue 1**, **Betway Premiership (South Africa)** and the **Libyan Premier League** (curated, limited coverage).
 - **Workbench** — shortlists, saved dossiers, an XI builder, side-by-side comparison and the Scout Copilot.
 - **Reports** — print-ready scouting dossiers with model read, strengths, risks and notes. Use **Print / PDF** to export.
-- **Plans** — a 7-day trial starts automatically (no card), then Pro €19/month, Pro annual €180/year or Club €49/month.
-- **Mobile** — App Store / Google Play beta page with a working waitlist; no fake store links.
+- **Plans** — Pro €19/month, Pro annual €180/year or Club €49/month. Analysis stays private until a membership is active; there is no free-trial unlock.
+- **Mobile** — App Store / Google Play private-beta page with 500 seats per platform, live capacity, direct install links when configured, and owner notifications for every request.
+- **Member account** — `#/account` shows plan, renewal, identity, mobile installs, billing portal and a passwordless email sign-in link.
+- **Owner console** — `#/ops` (also `#/admin`) is an unlinked, passphrase-protected surface for beta requests, members, revenue, geography, email delivery and setup. Members never see it.
 - **Light & dark** — instant theme switch in the top bar, remembered per browser.
 
 Keyboard: **Ctrl/⌘ K** opens player search.
 
-## Billing
+## Memberships & billing
 
-By default the app runs in **test mode**: checkout is clearly labelled, no card is charged, and activation is immediate for reviewing the paid experience. The server exposes `/api/me`, `/api/subscribe`, `/api/activate`, `/api/cancel`, `/api/stripe/confirm` and `/api/health`. Cancelling keeps access until the end of the paid period and, with Stripe configured, also sets the subscription to cancel at period end upstream.
+Kestrel is paid-only. The public site and competition pages stay visible; player intelligence, the live centre and every analysis workbench open only when `/api/me` returns an active subscription. A visitor chooses a plan, completes checkout, and lands on `#/account` with access already active. Cancelling keeps access until the end of the paid period.
 
-To connect Stripe, set these environment variables before starting the server:
+The server exposes `/api/me`, `/api/subscribe`, `/api/cancel`, `/api/stripe/confirm`, `/api/auth/magic`, `/api/billing/portal` and `/api/health`.
+
+### Stripe (recommended)
 
 ```bash
 STRIPE_SECRET_KEY=sk_live_...
@@ -61,7 +65,28 @@ STRIPE_PRICE_CLUB_MONTHLY=price_...
 PUBLIC_URL=https://your-domain.example
 ```
 
-The checkout session is created server-side and redirects to Stripe. `DEMO_PAYMENTS=1` keeps the test activation path available while Stripe is configured. Subscription state is stored privately in `.kestrel-data/subscriptions.json`; the HTTP-only `kestrel_uid` cookie identifies the browser. Never commit `.kestrel-data`.
+The checkout session is created server-side and redirects to Stripe. Without configured price IDs the server creates dynamic `price_data` from the plan catalog, so a Stripe secret key is enough to start. `DEMO_PAYMENTS=1` is a local test bypass only; never enable it on a public deployment.
+
+Without Stripe, add a **private payment link** in the owner console (`Setup`) or `KESTREL_PAYMENT_LINK`. Plan buttons then send the member to that link. If neither is configured, the plan dialog records a payment request in the owner console instead of pretending to charge.
+
+Subscription state lives in `.kestrel-data/subscriptions.json`; beta requests, members, analytics and the email outbox live beside it. The HTTP-only `kestrel_uid` cookie identifies the browser. Never commit `.kestrel-data`.
+
+## Private beta, email & owner console
+
+- **Beta page** (`#/apps`) reserves one of 500 iOS or Android seats, stores name/email/platform/country/source, and returns the live seat position. Store links are configured in the owner console; until then the page collects the request and sends a confirmation.
+- **Owner console** (`#/ops` or `#/admin`) is not linked from the public navigation. It is protected by an HMAC-signed, HttpOnly owner session derived from `KESTREL_ADMIN_PASSWORD`.
+- **Email** uses Resend when `RESEND_API_KEY` is set. Beta confirmations, owner notifications, invites, member welcome and magic sign-in links are queued in `.kestrel-data/outbox.json` until the provider is connected.
+- **Privacy** — the owner console is never rendered for members; the beta list and member directory are returned only by authenticated `/api/admin/*` routes.
+
+```bash
+KESTREL_ADMIN_PASSWORD=use-a-long-random-passphrase
+KESTREL_ADMIN_EMAIL=you@yourdomain.com
+KESTREL_FROM_EMAIL='Kestrel <beta@yourdomain.com>'
+RESEND_API_KEY=re_...
+PUBLIC_URL=https://your-domain.example
+```
+
+Verify the sending domain in Resend before using a branded `From` address. The free Render filesystem is ephemeral: export the beta CSV from the console before a redeploy, and connect a managed database or persistent disk for durable production storage.
 
 ## Refresh the dataset
 

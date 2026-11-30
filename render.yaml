@@ -12,3 +12,25 @@ services:
         value: "22"
       - key: KESTREL_AUTO_REFRESH
         value: "0"
+      - key: PUBLIC_URL
+        value: https://kestrel-football-intelligence.onrender.com
+      - key: KESTREL_ADMIN_PASSWORD
+        sync: false
+      - key: KESTREL_ADMIN_EMAIL
+        sync: false
+      - key: KESTREL_FROM_EMAIL
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: KESTREL_PAYMENT_LINK
+        sync: false
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
+      - key: STRIPE_PRICE_PRO_MONTHLY
+        sync: false
+      - key: STRIPE_PRICE_PRO_YEARLY
+        sync: false
+      - key: STRIPE_PRICE_CLUB_MONTHLY
+        sync: false

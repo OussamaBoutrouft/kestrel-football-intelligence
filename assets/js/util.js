@@ -119,7 +119,11 @@
     save: '<path d="M5 3h12l3 3v15H5z"/><path d="M8 3v6h8V3M8 21v-7h8v7"/>',
     refresh: '<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>',
     copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>',
-    crown: '<path d="m3 7 4 4 5-7 5 7 4-4-2 12H5z"/>'
+    crown: '<path d="m3 7 4 4 5-7 5 7 4-4-2 12H5z"/>',
+    lock: '<rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>',
+    mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
+    logout: '<path d="M10 4H5v16h5"/><path d="M14 8l4 4-4 4M18 12H9"/>',
+    check: '<path d="m4 12 5 5L20 6"/>'
   };
   U.icon = function (name, size) {
     var p = ICONS[name] || ICONS.info;
