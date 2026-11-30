@@ -91,7 +91,7 @@
           });
           var live = !!(stores.ios || stores.android);
           var fine = U.$('#appsFine');
-          if (fine && live) fine.textContent = 'Available now. Your membership email opens the build on any device.';
+          if (fine && live) fine.textContent = (stores.ios && stores.android) ? 'Available now on iOS and Android. Join the beta and we send your direct install link.' : (stores.ios ? 'iOS beta is open now. Android requests stay on the same list.' : 'Android beta is open now. iOS requests stay on the same list.');
         }
         fetch('/api/public-config', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (c) {
           stores = (c && c.storeUrls) || {};
