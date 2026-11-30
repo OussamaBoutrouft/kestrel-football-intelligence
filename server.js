@@ -15,6 +15,7 @@ const PORT = Number(process.env.PORT || 8086);
 const PLAYER_DIR = path.join(ROOT, 'assets', 'img', 'players');
 const FOTMOB = 'https://images.fotmob.com/image_resources/playerimages/';
 const PRIVATE_DIR = path.join(ROOT, '.kestrel-data');
+const DATABASE_URL = process.env.DATABASE_URL || '';
 const SUBS_FILE = path.join(PRIVATE_DIR, 'subscriptions.json');
 const WAIT_FILE = path.join(PRIVATE_DIR, 'waitlist.json');
 const OPS_FILE = path.join(PRIVATE_DIR, 'ops.json');
@@ -77,8 +78,43 @@ async function fetchPhoto(id) {
 function loadJson(file, fallback) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { return fallback; }
 }
-function saveJson(file, value) {
+function writeLocal(file, value) {
   try { fs.writeFileSync(file, JSON.stringify(value, null, 2)); } catch (e) {}
+}
+let db = null;
+const dbWrites = {};
+const DB_KEYS = new Map([[SUBS_FILE, 'subscriptions'], [WAIT_FILE, 'waitlist'], [OPS_FILE, 'ops'], [OUTBOX_FILE, 'outbox'], [ANALYTICS_FILE, 'analytics'], [AUTH_FILE, 'auth']]);
+function saveJson(file, value) {
+  writeLocal(file, value);
+  const key = DB_KEYS.get(file);
+  if (!db || !key) return;
+  let text;
+  try { text = JSON.stringify(value); } catch (e) { return; }
+  dbWrites[key] = (dbWrites[key] || Promise.resolve()).then(function () {
+    return db.query('INSERT INTO kestrel_state (key, value, updated_at) VALUES ($1, $2::jsonb, now()) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()', [key, text]);
+  }).catch(function (err) { console.error('Postgres save failed (' + key + '):', err.message); });
+}
+async function initStore() {
+  if (!DATABASE_URL) return;
+  try {
+    const { Pool } = require('pg');
+    db = new Pool({ connectionString: DATABASE_URL, max: 3, ssl: /sslmode=require|\.render\.com/.test(DATABASE_URL) ? { rejectUnauthorized: false } : false });
+    await db.query('CREATE TABLE IF NOT EXISTS kestrel_state (key text PRIMARY KEY, value jsonb NOT NULL, updated_at timestamptz NOT NULL DEFAULT now())');
+    const result = await db.query('SELECT key, value FROM kestrel_state');
+    result.rows.forEach(function (row) {
+      const value = row.value;
+      if (row.key === 'subscriptions') { if (value && value.users) { subs = value; writeLocal(SUBS_FILE, subs); } }
+      if (row.key === 'ops') { if (value && typeof value === 'object') { ops = value; writeLocal(OPS_FILE, ops); } }
+      if (row.key === 'waitlist') { if (Array.isArray(value)) { waitlist = value; waitlist = normalizeWaitlist(); writeLocal(WAIT_FILE, waitlist); } }
+      if (row.key === 'outbox') { if (Array.isArray(value)) { outbox = value; writeLocal(OUTBOX_FILE, outbox); } }
+      if (row.key === 'analytics') { if (value && value.days) { analytics = value; writeLocal(ANALYTICS_FILE, analytics); } }
+      if (row.key === 'auth') { if (Array.isArray(value)) { authTokens = value; writeLocal(AUTH_FILE, authTokens); } }
+    });
+    console.log('  Store:    Postgres (durable)');
+  } catch (err) {
+    db = null;
+    console.error('  Store:    local JSON only — Postgres unavailable:', err.message);
+  }
 }
 let subs = loadJson(SUBS_FILE, { users: {} });
 if (!subs || !subs.users) subs = { users: {} };
@@ -1358,11 +1394,14 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, () => {
-  console.log('');
-  console.log('  KESTREL — Football Intelligence');
-  console.log('  ───────────────────────────────');
-  console.log('  Local:    http://localhost:' + PORT);
-  console.log('  Photos:   cached in assets/img/players');
-  console.log('');
-});
+(async function start() {
+  await initStore();
+  server.listen(PORT, () => {
+    console.log('');
+    console.log('  KESTREL — Football Intelligence');
+    console.log('  ───────────────────────────────');
+    console.log('  Local:    http://localhost:' + PORT);
+    console.log('  Photos:   cached in assets/img/players');
+    console.log('');
+  });
+})();

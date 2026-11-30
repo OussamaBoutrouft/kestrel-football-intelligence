@@ -9,5 +9,10 @@
     "scrape:fresh": "node tools/scrape.js --fresh",
     "revalue": "node tools/revalue.js --write"
   },
-  "engines": { "node": ">=18" }
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "pg": "^8.23.1"
+  }
 }
