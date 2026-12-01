@@ -21,6 +21,9 @@
   .tabs button { padding: 12px 8px; font-size: 11px; letter-spacing: -.01em; }
   .tabs button.on::after { left: 6px; right: 6px; }
 }
+@media (max-width: 410px) {
+  .lg-head > div:nth-child(2) { flex: 1 1 100% !important; min-width: 0 !important; }
+}
 
 /* ---------- league header ---------- */
 .lg-head { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
