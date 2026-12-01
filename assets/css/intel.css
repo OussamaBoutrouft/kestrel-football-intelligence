@@ -358,6 +358,9 @@
 .acct-seal.is-off { border-color: var(--line-strong); }
 .acct-seal.is-off b { color: var(--text-2); }
 .acct-seal.is-off .status-dot { background: var(--muted); box-shadow: 0 0 0 4px var(--surface-3); }
+.acct-seal.is-pending { border-color: color-mix(in srgb, var(--gold) 32%, var(--line-strong)); }
+.acct-seal.is-pending b { color: var(--gold); }
+.acct-seal.is-pending .status-dot { background: var(--gold); box-shadow: 0 0 0 4px color-mix(in srgb, var(--gold) 14%, transparent); }
 .acct-body { padding-top: 30px; padding-bottom: 90px; }
 .acct-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .acct-card { padding: 22px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); box-shadow: var(--shadow-card); }

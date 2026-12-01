@@ -103,24 +103,27 @@
   KB.requestAccess = function (planId, email) {
     var plans = (KB.state && KB.state.plans) || KB.FALLBACK;
     var plan = plans.filter(function (p) { return p.id === planId; })[0] || plans[0];
-    U.modal('<div class="modal-head"><div><div class="eyebrow">Private access</div><h2 style="font-size:28px;letter-spacing:-.05em;margin-top:6px">Reserve your seat.</h2><p class="sub" style="margin-top:8px">Secure checkout is opening in this release. Leave your details and we will send a private payment link for ' + U.esc(plan.name) + '.</p></div><button class="icon-btn" data-close aria-label="Close">✕</button></div>' +
+    U.modal('<div class="modal-head"><div><div class="eyebrow">Member account</div><h2 style="font-size:28px;letter-spacing:-.05em;margin-top:6px">Create your account.</h2><p class="sub" style="margin-top:8px">Checkout is not connected on this installation. We create your account on this browser now — no email link, no waiting. The plan request is then saved for review by the Kestrel team.</p></div><button class="icon-btn" data-close aria-label="Close">✕</button></div>' +
       '<div class="field"><label for="reqName">Name</label><input id="reqName" type="text" placeholder="Your name" autocomplete="name"></div>' +
       '<div class="field"><label for="reqEmail">Email</label><input id="reqEmail" type="email" placeholder="you@club.com" value="' + U.esc(email || '') + '" autocomplete="email"></div>' +
       '<div class="checkout-summary"><div><span>Plan</span><b>' + U.esc(plan.label) + '</b></div><div><span>Billing</span><b>' + (plan.interval === 'year' ? 'Annual' : 'Monthly') + '</b></div><div><span>Today</span><b>' + euro(plan.amount) + '</b></div></div>' +
-      '<div class="modal-actions"><button class="btn btn-brand" id="reqSend">Request payment link</button><button class="btn" data-close>Not now</button></div>' +
-      '<p class="fine">No card is collected here. Your request goes directly to the owner console.</p>');
+      '<div class="modal-actions"><button class="btn btn-brand" id="reqSend">Create my account</button><button class="btn" data-close>Not now</button></div>' +
+      '<p class="fine">No card is collected here. Your account is saved on this browser; the workbench opens when the plan is activated.</p>');
     U.$$('#modal-root [data-close]').forEach(function (b) { b.addEventListener('click', U.closeModal); });
     var send = U.$('#reqSend');
     if (send) send.addEventListener('click', function () {
       var mail = (U.$('#reqEmail') || {}).value || '';
       var name = (U.$('#reqName') || {}).value || '';
-      send.disabled = true; send.textContent = 'Sending…';
+      if (!mail) { U.toast('Enter your email to create the account', 'error'); return; }
+      send.disabled = true; send.textContent = 'Creating…';
       fetch('/api/access-request', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ plan: plan.id, email: mail, name: name }) })
         .then(function (r) { return r.json(); }).then(function (d) {
-          if (!d.ok) throw new Error(d.error || 'Could not send the request');
+          if (!d.ok) throw new Error(d.error || 'Could not create the account');
+          KB.apply(d);
           U.closeModal();
-          U.toast('Request received — watch your inbox');
-        }).catch(function (e) { send.disabled = false; send.textContent = 'Request payment link'; U.toast(e.message, 'error'); });
+          location.hash = '#/account';
+          U.toast('Account created — activation pending');
+        }).catch(function (e) { send.disabled = false; send.textContent = 'Create my account'; U.toast(e.message, 'error'); });
     });
   };
 
@@ -159,7 +162,7 @@
     U.modal('<div class="modal-head"><div><div class="eyebrow">Kestrel access</div><h2 style="font-size:28px;letter-spacing:-.05em;margin-top:6px">Choose your edge.</h2><p class="sub" style="margin-top:8px">' + status + '</p></div><button class="icon-btn" data-close aria-label="Close">✕</button></div>' +
       '<div class="upgrade-grid"><div class="upgrade-card"><div class="eyebrow">Pro</div><div class="up-price">' + euro(proM.amount) + '<small>/month</small></div><p>For independent scouts and analysts.</p><ul><li>Full player database + exports</li><li>Live centre and match models</li><li>AI Scout and Intelligence Lab</li><li>Unlimited shortlists and reports</li></ul><button class="btn btn-brand btn-block" data-buy="' + proM.id + '">Choose Pro</button>' + (proY ? '<button class="link-btn" data-buy="' + proY.id + '">or ' + euro(proY.amount) + '/year — save ' + Math.round((1 - proY.amount / (proM.amount * 12)) * 100) + '%</button>' : '') + '</div>' +
       '<div class="upgrade-card featured"><div class="eyebrow">Club</div><div class="up-price">' + euro(club ? club.amount : 49) + '<small>/month</small></div><p>For recruitment rooms and agencies.</p><ul><li>Everything in Pro</li><li>Shared shortlists and report workspace</li><li>Priority data refresh</li><li>Up to 5 seats</li></ul><button class="btn btn-block" data-buy="' + (club ? club.id : 'club-monthly') + '">Choose Club</button></div></div>' +
-      '<div class="upgrade-foot"><span>' + U.icon('shield', 14) + ' Cancel anytime. Secure hosted checkout.</span><span>' + (KB.demo ? 'Test mode — no charge' : (KB.billing === 'stripe' ? 'Stripe secure checkout' : (KB.state && KB.state.paymentLink ? 'Secure payment link' : 'Owner-approved activation'))) + '</span></div>' +
+      '<div class="upgrade-foot"><span>' + U.icon('shield', 14) + ' Cancel anytime. Secure hosted checkout.</span><span>' + (KB.demo ? 'Test mode — no charge' : (KB.billing === 'stripe' ? 'Stripe secure checkout' : (KB.state && KB.state.paymentLink ? 'Secure payment link' : 'Activation after review'))) + '</span></div>' +
       (cancelUI ? '<div class="upgrade-cancel">' + cancelUI + '</div>' : ''));
     U.$$('#modal-root [data-close]').forEach(function (b) { b.addEventListener('click', U.closeModal); });
     U.$$('#modal-root [data-buy]').forEach(function (b) { b.addEventListener('click', function () { var id = b.getAttribute('data-buy'); b.disabled = true; b.textContent = 'Opening…'; KB.checkout(id).catch(function (e) { b.disabled = false; b.textContent = 'Try again'; U.toast(e.message, 'error'); }); }); });

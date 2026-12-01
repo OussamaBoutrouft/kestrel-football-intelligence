@@ -15,7 +15,10 @@
     var p = KB.plan(id);
     return p ? euro(p.amount) + '/' + (p.interval === 'year' ? 'year' : 'month') : '';
   }
-  function signInCard() {
+  function signInCard(data) {
+    if (!data || data.emailProvider !== 'resend') {
+      return '<div class="acct-card acct-quiet"><div class="eyebrow no-rule">Session</div><h3>This browser is signed in.</h3><p class="acct-muted">Email delivery is not connected on this installation, so there is no sign-in link to wait for. Keep this browser to stay signed in. The Kestrel team can activate or restore this account directly.</p></div>';
+    }
     return '<div class="acct-card"><div class="eyebrow no-rule">Sign in elsewhere</div><h3>Email me a sign-in link</h3><p>Use the email on your membership. The link is valid for 30 minutes and opens this account on any device.</p>' +
       '<form id="magicForm" class="acct-form"><input id="magicEmail" type="email" autocomplete="email" placeholder="you@club.com" required><button class="btn" type="submit">Send link</button></form><p class="fine" id="magicMsg">No password to remember.</p></div>';
   }
@@ -33,20 +36,23 @@
       '<div class="acct-card"><div class="eyebrow no-rule">Mobile</div><h3>Kestrel in your pocket.</h3><p class="acct-muted">Install the private build, then sign in with the same email.</p><div class="acct-store-row">' +
       '<a class="btn" href="' + (stores.ios ? U.esc(stores.ios) : '#/apps') + '" target="' + (stores.ios ? '_blank' : '_self') + '" rel="noopener">App Store' + (stores.ios ? '' : ' · beta') + '</a>' +
       '<a class="btn" href="' + (stores.android ? U.esc(stores.android) : '#/apps') + '" target="' + (stores.android ? '_blank' : '_self') + '" rel="noopener">Google Play' + (stores.android ? '' : ' · beta') + '</a></div><a class="acct-link" href="#/apps">About the mobile app ' + U.icon('external', 12) + '</a></div>' +
-      signInCard() +
+      signInCard(data) +
       '<div class="acct-card acct-quiet"><div class="eyebrow no-rule">Session</div><h3>Sign out of this browser.</h3><p class="acct-muted">Your membership stays active. Use a sign-in link to return.</p><button class="btn" id="acctLogout">Sign out</button></div>' +
       '</div></div>';
   }
   function inactiveHtml(data, config) {
     var u = (data && data.user) || {};
     var payment = (config && config.paymentLink) || '';
+    var pending = !!(u.request && u.request.status === 'pending');
+    var canEmail = !!(data && data.emailProvider === 'resend');
+    var requested = pending ? planName(u.request.plan) : '';
     return '<div class="page-head acct-head"><div class="shell">' + crumb('Account') +
-      '<div class="acct-hero"><div><div class="eyebrow">Member account</div><h1>The workbench is one plan away.</h1><p class="lab-lede">There is no active membership on this browser. Choose a plan to open the analysis, or sign in with the email you used at checkout.</p></div>' +
-      '<div class="acct-seal is-off"><span class="status-dot"></span><b>No active plan</b><small>Locked</small></div></div></div></div>' +
+      '<div class="acct-hero"><div><div class="eyebrow">Member account</div><h1>' + (pending ? 'Your account is ready.' : 'The workbench is one plan away.') + '</h1><p class="lab-lede">' + (pending ? 'Your ' + U.esc(requested) + ' plan request is saved on this browser. No email is needed. The workbench opens as soon as the plan is activated.' : canEmail ? 'There is no active membership on this browser. Choose a plan to open the analysis, or sign in with the email you used at checkout.' : 'There is no active membership on this browser. Choose a plan to open the analysis; your account stays signed in here.') + '</p></div>' +
+      '<div class="acct-seal ' + (pending ? 'is-pending' : 'is-off') + '"><span class="status-dot"></span><b>' + (pending ? requested + ' pending' : 'No active plan') + '</b><small>' + (pending ? 'Saved on this browser' : 'Locked') + '</small></div></div></div></div>' +
       '<div class="shell acct-body"><div class="acct-grid">' +
-      '<div class="acct-card acct-plan"><div class="eyebrow no-rule">Membership</div><h3>Unlock the workbench.</h3><p class="acct-muted">One membership opens the full player database, live match layer, AI Scout, Intelligence Lab, shortlists and reports.</p><div class="acct-actions"><a class="btn btn-brand" href="#/pricing">' + (payment ? 'Choose a plan' : 'View plans & activate') + '</a><a class="btn" href="#/apps">Mobile beta</a></div><p class="fine">Already paid? Use the sign-in link on the right with your checkout email.</p></div>' +
-      '<div class="acct-card"><div class="eyebrow no-rule">Current browser</div><h3>' + U.esc(u.email || 'No email linked yet') + '</h3><div class="acct-rows"><div><span>Status</span><b>Not active</b></div><div><span>Account ID</span><b class="mono">' + U.esc(String(u.id || '').slice(0, 12)) + '</b></div></div><p class="acct-muted">If your payment used another browser, sign in with that email below. We will reconnect this browser to the membership.</p></div>' +
-      signInCard() +
+      '<div class="acct-card acct-plan"><div class="eyebrow no-rule">Membership</div><h3>' + (pending ? 'Activation pending.' : 'Unlock the workbench.') + '</h3><p class="acct-muted">' + (pending ? 'Your account and plan request are saved. The Kestrel team can activate this membership in one click; the full database, live models, AI Scout, Intelligence Lab, shortlists and reports then open on this browser.' : 'One membership opens the full player database, live match layer, AI Scout, Intelligence Lab, shortlists and reports.') + '</p><div class="acct-actions"><a class="btn btn-brand" href="#/pricing">' + (pending ? 'Review plans' : (payment ? 'Choose a plan' : 'View plans & activate')) + '</a>' + (pending ? '<button class="btn" id="acctRefresh" type="button">Check status</button>' : '<a class="btn" href="#/apps">Mobile beta</a>') + '</div><p class="fine">' + (pending ? 'No email is sent. Your account is already signed in here.' : canEmail ? 'Already paid? Use the sign-in link on the right with your checkout email.' : 'Choose a plan to keep this account moving. No email is required.') + '</p></div>' +
+      '<div class="acct-card"><div class="eyebrow no-rule">Current browser</div><h3>' + U.esc(u.email || 'No email linked yet') + '</h3><div class="acct-rows"><div><span>Status</span><b>' + (pending ? 'Activation pending' : 'Not active') + '</b></div>' + (pending ? '<div><span>Plan</span><b>' + U.esc(requested) + '</b></div>' : '') + '<div><span>Account ID</span><b class="mono">' + U.esc(String(u.id || '').slice(0, 12)) + '</b></div></div><p class="acct-muted">' + (pending ? 'This account is tied to this browser. No email delivery is required; activation is completed by the Kestrel team.' : canEmail ? 'If your payment used another browser, sign in with that email below. We will reconnect this browser to the membership.' : 'This account is tied to this browser. No email delivery is configured; choose a plan to continue.') + '</p></div>' +
+      signInCard(data) +
       '<div class="acct-card acct-quiet"><div class="eyebrow no-rule">Private beta</div><h3>Waiting for a mobile build?</h3><p class="acct-muted">The beta list is separate from paid web access. Join it to receive a direct TestFlight or Google Play link.</p><a class="btn" href="#/apps">Join the beta</a></div>' +
       '</div></div>';
   }
@@ -62,6 +68,15 @@
           if (msg) msg.innerHTML = '<b style="color:var(--brand)">Check your inbox.</b> ' + U.esc(d.message || 'The link is on its way.');
           U.toast('Sign-in link requested');
         }).catch(function (err) { if (msg) msg.innerHTML = '<span style="color:var(--coral)">' + U.esc(err.message) + '</span>'; });
+    });
+    var refresh = U.$('#acctRefresh');
+    if (refresh) refresh.addEventListener('click', function () {
+      refresh.disabled = true; refresh.textContent = 'Checking…';
+      fetch('/api/me', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) {
+        if (d.ok && d.subscription && d.subscription.active) { KB.apply(d); location.reload(); return; }
+        refresh.disabled = false; refresh.textContent = 'Check status';
+        U.toast('Still pending — no email needed. Check back here.');
+      }).catch(function () { refresh.disabled = false; refresh.textContent = 'Check status'; U.toast('Could not check status', 'error'); });
     });
     var logout = U.$('#acctLogout');
     if (logout) logout.addEventListener('click', function () {

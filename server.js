@@ -270,7 +270,8 @@ function mePayload(user) {
     ok: true, billing: process.env.STRIPE_SECRET_KEY ? 'stripe' : 'unconfigured',
     demoPayments: process.env.DEMO_PAYMENTS === '1',
     paymentLink: String(ops.paymentLink || process.env.KESTREL_PAYMENT_LINK || ''),
-    user: { id: user.id, name: user.name, email: user.email, country: user.country || '' },
+    emailProvider: RESEND_KEY ? 'resend' : 'unconfigured',
+    user: { id: user.id, name: user.name, email: user.email, country: user.country || '', request: user.request || null },
     subscription: subView(user), plans: PLAN_LIST
   };
 }
@@ -767,19 +768,38 @@ function adminSummary() {
     requests: requests.map(function (r) { return { id: r.id, name: r.name, email: r.email, plan: r.plan, country: r.country, at: r.at, status: r.status || 'new', note: r.note || '' }; })
   };
 }
-function accessRequest(body, req) {
+function accessRequest(body, req, res) {
   const email = cleanEmail(body.email);
   if (!email) throw new Error('Enter a valid email');
   const plan = PLANS[body.plan] ? body.plan : 'pro-monthly';
+  const name = cleanText(body.name, 80);
+  const jar = parseCookies(req);
+  let user = jar.kestrel_uid ? subs.users[jar.kestrel_uid] : null;
+  if (user && user.email && cleanEmail(user.email) !== email) {
+    if (subView(user).active) throw new Error('This browser is already signed in to an active account. Sign out first to use another email.');
+    user = null;
+  }
+  if (!user || !user.email) {
+    const existing = findUserByEmail(email);
+    if (existing) throw new Error('This email already has a Kestrel account. Open it on the browser where it was created, or ask the owner to restore access.');
+    if (!user) user = createUserForEmail(email, name);
+  }
+  if (!user.email) user.email = email;
+  if (name && !user.name) user.name = name;
+  if (!user.country) user.country = countryOf(req);
+  user.request = { plan: plan, status: 'pending', at: new Date().toISOString() };
+  user.requestedPlan = plan;
+  saveJson(SUBS_FILE, subs);
+  setPrivateCookie(req, res, 'kestrel_uid', user.id, 31536000, 'Lax');
   if (!Array.isArray(ops.requests)) ops.requests = [];
   const existing = ops.requests.filter(function (r) { return r.email === email && r.status !== 'closed'; })[0];
-  if (existing) { existing.plan = plan; existing.at = new Date().toISOString(); }
-  else ops.requests.push({ id: crypto.randomUUID(), name: cleanText(body.name, 80), email: email, plan: plan, country: countryOf(req), at: new Date().toISOString(), status: 'new' });
+  if (existing) { existing.plan = plan; existing.name = name || existing.name; existing.at = new Date().toISOString(); existing.status = 'new'; }
+  else ops.requests.push({ id: crypto.randomUUID(), name: name, email: email, plan: plan, country: countryOf(req), at: new Date().toISOString(), status: 'new' });
   saveJson(OPS_FILE, ops);
   const planLabel = PLANS[plan].label;
-  const ownerBody = '<p><strong>' + esc(email) + '</strong> requested a payment link for <strong>' + esc(planLabel) + '</strong>.</p><p>Name: ' + esc(cleanText(body.name, 80) || '—') + '<br>Country: ' + esc(countryOf(req) || 'Unknown') + '</p><p>Open the owner console to send the secure payment link and activate the account.</p>';
-  ownerEmail('Payment request — ' + email, 'A plan request needs your attention.', ownerBody, 'payment-request');
-  return { ok: true, email: email, plan: plan };
+  const ownerBody = '<p><strong>' + esc(email) + '</strong> created an account and requested <strong>' + esc(planLabel) + '</strong>.</p><p>Name: ' + esc(name || '—') + '<br>Country: ' + esc(countryOf(req) || 'Unknown') + '</p><p>The account is already signed in on their browser. Open the owner console and activate the request to open the workbench.</p>';
+  ownerEmail('Plan request — ' + email, 'A member account is waiting for activation.', ownerBody, 'payment-request');
+  return { ok: true, email: email, plan: plan, user: user, me: mePayload(user) };
 }
 function grantAccess(email, planId, name, req) {
   const clean = cleanEmail(email);
@@ -1199,8 +1219,8 @@ const server = http.createServer(async (req, res) => {
     try {
       if (rateLimit(waitAttempts, 'access:' + requestIp(req), 8, 3600000)) return sendJson(res, 429, { ok: false, error: 'Too many attempts. Try again later.' });
       const body = await readBody(req);
-      const request = accessRequest(body, req);
-      return sendJson(res, 200, { ok: true, requested: true, plan: request.plan, email: request.email });
+      const request = accessRequest(body, req, res);
+      return sendJson(res, 200, Object.assign(request.me, { requested: true, plan: request.plan, email: request.email, url: '/#/account', emailSent: false }));
     } catch (e) {
       return sendJson(res, 400, { ok: false, error: e.message || 'Could not send your request' });
     }
