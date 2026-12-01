@@ -3,7 +3,7 @@
    ========================================================================== */
 (function (global) {
   'use strict';
-  var U = global.KIT, KD = global.KD, UI = global.KUI;
+  var U = global.KIT, KD = global.KD, UI = global.KUI, VIZ = global.KVIZ;
   var KV = global.KV = global.KV || {};
 
   function crumb(items) {
@@ -379,7 +379,8 @@
           '<div><div class="nm">' + U.esc(s.p.n) + '</div><div class="mt">' + U.esc(KD.team(s.p.t).short) + ' · ' + s.p.pos + ' · ' + s.p.age + 'y</div></div>' +
           '<span class="match">' + s.match + '%</span></a>';
       }).join('') + '</div></div>' +
-      '</div></div></div>';
+      '</div></div></div>' +
+      (VIZ ? '<div class="shell kv-deep-shell">' + VIZ.playerDive(p) + '</div>' : '');
 
     return {
       title: p.n, html: html,
@@ -406,6 +407,14 @@
             if (lbl) lbl.textContent = UI.isSaved(p.id) ? 'In shortlist' : 'Shortlist';
           }, 10);
         });
+        if (VIZ) {
+          var cohort = VIZ.playerCohort(p);
+          VIZ.mount(root, {
+            player: p,
+            pool: cohort,
+            rivals: cohort.slice().sort(function (a, b) { return (b.ks || 0) - (a.ks || 0); }).filter(function (x) { return x.id !== p.id; }).slice(0, 10)
+          });
+        }
       }
     };
   };
@@ -488,13 +497,14 @@
         '<div class="radar-wrap" style="padding:8px"><canvas id="cmpRadar"></canvas></div>' +
         '<div style="display:flex;flex-wrap:wrap;gap:12px;padding:0 18px 18px;font-size:10px;color:var(--muted)">' +
         players.map(function (p, i) { return '<span style="display:flex;align-items:center;gap:6px"><i style="width:8px;height:8px;border-radius:2px;background:' + colors[i] + '"></i>' + U.esc(p.n) + '</span>'; }).join('') +
-        '</div></div>' + table + '</div>' : '') +
+        '</div></div>' + table + '</div>' + (players.length > 1 && VIZ ? VIZ.compareH2H(players[0], players[1]) : '') : '') +
       (players.length ? '' : '<div class="grid g4" style="margin-top:24px">' + KD.ranked.slice(0, 4).map(function (p, i) { return UI.pcard(p, { i: i }); }).join('') + '</div>') +
       '</div>';
 
     return {
       title: 'Compare', html: html,
       mount: function (root) {
+        if (VIZ) VIZ.mount(root, {});
         if (players.length) {
           global.KChart.radar(U.$('#cmpRadar', root), {
             axes: ['FIN', 'CRE', 'PAS', 'PRO', 'DEF', 'DUE', 'OUT', 'MIN'],

@@ -16,6 +16,11 @@
   background: var(--brand); border-radius: 2px; animation: navIn .35s var(--ease-out);
 }
 .tab-panel { padding-top: 24px; }
+@media (max-width: 640px) {
+  .tabs { gap: 0; }
+  .tabs button { padding: 12px 8px; font-size: 11px; letter-spacing: -.01em; }
+  .tabs button.on::after { left: 6px; right: 6px; }
+}
 
 /* ---------- league header ---------- */
 .lg-head { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }

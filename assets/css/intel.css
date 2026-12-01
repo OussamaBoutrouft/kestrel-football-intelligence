@@ -303,7 +303,9 @@
 }
 @media (max-width: 820px) {
   .trial-pill { width: auto; padding: 0 9px; justify-content: center; } .trial-pill #trialLabel { display: block; }
-@media (max-width: 480px) { .trial-pill { width: 30px; padding: 0; } .trial-pill #trialLabel { display: none; } }
+@media (max-width: 480px) {
+  .trial-pill { display: none; }
+}
   .live-head .head-row { align-items: flex-start; flex-direction: column; gap: 16px; } .live-side { align-items: flex-start; width: 100%; flex-direction: row; justify-content: space-between; }
   .live-stats { grid-template-columns: repeat(2, 1fr); } .live-stat:nth-child(2) { border-right: 0; } .live-stat:nth-child(-n+2) { border-bottom: 1px solid var(--line); }
   .lab-controls { grid-template-columns: 1fr 1fr; } .lab-controls .btn { grid-column: 1 / -1; } .lab-kpis { grid-template-columns: repeat(2, 1fr); } .lab-kpi:nth-child(2) { border-right: 0; } .lab-kpi:nth-child(-n+2) { border-bottom: 1px solid var(--line); }

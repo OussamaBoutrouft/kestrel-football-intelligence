@@ -3,7 +3,7 @@
    ========================================================================== */
 (function (global) {
   'use strict';
-  var U = global.KIT, KD = global.KD, UI = global.KUI;
+  var U = global.KIT, KD = global.KD, UI = global.KUI, VIZ = global.KVIZ;
   var KV = global.KV = global.KV || {};
 
   function crumb(items) {
@@ -76,6 +76,8 @@
     var ratings = pool.filter(function (p) { return p.min >= 300; }).sort(function (a, b) { return b.rating - a.rating; }).slice(0, 6);
     var clubs = KD.teams.filter(function (t) { return t.l === id; }).sort(function (a, b) { return b.ks - a.ks; });
     var finish = results.length;
+    var initialTab = ctx.q && ctx.q.get('tab') === 'analysis' ? 'analysis' : 'standings';
+    var analysis = VIZ && clubs.length ? VIZ.leagueAnalysis(lg) : UI.empty('Analysis unavailable', 'This competition does not have enough club data yet.');
 
     var standings = '<div class="card" data-reveal><div class="tbl-wrap"><table class="tbl"><thead><tr>' +
       '<th class="c" style="width:34px">#</th><th>Club</th>' + (lg.groups && lg.groups.length ? '<th class="hide-sm">Group</th>' : '') + '<th class="c">P</th><th class="c">W</th><th class="c">D</th><th class="c">L</th>' +
@@ -135,14 +137,16 @@
       UI.kpi('Squad value', U.money(clubs.reduce(function (s, t) { return s + (t.value || 0); }, 0)), 'Aggregated market value') +
       '</div>' +
       '<div id="lgLiveSlot">' + UI.liveBand(fixtures.filter(function (f) { return f.live; })) + '</div>' +
-      UI.tabs([{ k: 'standings', label: 'Standings' }, { k: 'fixtures', label: 'Fixtures' }, { k: 'leaders', label: 'Leaders' }, { k: 'clubs', label: 'Clubs' }], 'standings', 'lgTabs') +
-      '<div class="tab-panel" data-panel="standings">' + standings + '</div>' +
-      '<div class="tab-panel hidden" data-panel="fixtures">' + fx + '</div>' +
-      '<div class="tab-panel hidden" data-panel="leaders">' + leaders + '</div>' +
-      '<div class="tab-panel hidden" data-panel="clubs">' + clubsHtml + '</div>' +
+      UI.tabs([{ k: 'standings', label: 'Standings' }, { k: 'fixtures', label: 'Fixtures' }, { k: 'leaders', label: 'Leaders' }, { k: 'analysis', label: 'Analysis' }, { k: 'clubs', label: 'Clubs' }], initialTab, 'lgTabs') +
+      '<div class="tab-panel' + (initialTab === 'standings' ? '' : ' hidden') + '" data-panel="standings">' + standings + '</div>' +
+      '<div class="tab-panel' + (initialTab === 'fixtures' ? '' : ' hidden') + '" data-panel="fixtures">' + fx + '</div>' +
+      '<div class="tab-panel' + (initialTab === 'leaders' ? '' : ' hidden') + '" data-panel="leaders">' + leaders + '</div>' +
+      '<div class="tab-panel' + (initialTab === 'analysis' ? '' : ' hidden') + '" data-panel="analysis">' + analysis + '</div>' +
+      '<div class="tab-panel' + (initialTab === 'clubs' ? '' : ' hidden') + '" data-panel="clubs">' + clubsHtml + '</div>' +
       '</div>';
     return { title: lg.name, html: html, mount: function (root) {
       tabsMount(root);
+      if (VIZ) VIZ.mount(root, { league: lg.id });
       function paintLive() {
         var slot = U.$('#lgLiveSlot', root);
         if (!slot || !document.body.contains(slot)) return;
@@ -171,7 +175,7 @@
       '<div style="flex:1;min-width:240px"><h1 class="lg-title">' + U.esc(t.name) + '</h1>' +
       '<div class="lg-meta"><a class="chip" href="#/league/' + lg.id + '">' + (lg.logo ? '<img src="' + lg.logo + '" style="width:14px;height:14px;object-fit:contain" alt="">' : '') + U.esc(lg.name) + '</a>' +
       '<span>' + (pos ? 'Position ' + pos + ' in the table' : '') + '</span><span>·</span><span>' + squad.length + ' players</span><span>·</span><span style="display:inline-flex;gap:3px">' + UI.formPills(form) + '</span></div></div>' +
-      '<div class="head-actions"><a class="btn btn-sm" href="#/players?team=' + id + '">Full squad</a><a class="btn btn-brand btn-sm" href="#/builder">Build XI</a></div></div>' +
+      '<div class="head-actions"><a class="btn btn-sm" href="#/league/' + lg.id + '?tab=analysis" title="Open this club in the league landscape">' + U.icon('chart', 14) + ' League landscape</a><a class="btn btn-sm" href="#/players?team=' + id + '">Full squad</a><a class="btn btn-brand btn-sm" href="#/builder">Build XI</a></div></div>' +
       '</div></div>' +
       '<div class="shell" style="padding-top:22px">' +
       '<div class="kpi-grid" data-reveal style="margin-bottom:22px">' +
