@@ -27,12 +27,14 @@
     KB.state = data;
     KB.ready = true;
     var s = data.subscription || {};
+    var req = data.user && data.user.request;
+    var pending = !!(req && req.status === 'pending');
     var btn = U.$('#trialBtn');
     var label = U.$('#trialLabel');
     if (btn) {
       btn.classList.remove('is-trial', 'is-active', 'is-expired');
       btn.classList.add(s.active ? 'is-active' : 'is-expired');
-      if (label) label.textContent = s.active ? (s.plan && s.plan.indexOf('club') === 0 ? 'Club' : 'Pro') : 'Membership';
+      if (label) label.textContent = s.active ? (s.plan && s.plan.indexOf('club') === 0 ? 'Club' : 'Pro') : (pending ? 'Pending' : 'Membership');
       btn.title = s.active ? 'Membership active — open your account' : 'Unlock the Kestrel workbench';
     }
     btn && btn.setAttribute('aria-label', (s.active ? 'Membership active' : 'Membership options') + ' — open account');
@@ -46,7 +48,7 @@
     });
     var stateEls = U.$$('[data-kb-state]');
     stateEls.forEach(function (el) {
-      el.textContent = s.active ? 'Your ' + (s.plan.indexOf('club') === 0 ? 'Club' : 'Pro') + ' plan is active.' : 'No active plan. Choose a plan to unlock the workbench.';
+      el.textContent = s.active ? 'Your ' + (s.plan.indexOf('club') === 0 ? 'Club' : 'Pro') + ' plan is active.' : (pending ? 'Your ' + KB.plan(req.plan).label + ' request is saved. Activation is pending.' : 'No active plan. Choose a plan to unlock the workbench.');
     });
     global.dispatchEvent(new Event('kestrel:access'));
   };
