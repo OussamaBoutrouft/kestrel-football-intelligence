@@ -51,7 +51,7 @@ Keyboard: **Ctrl/⌘ K** opens player search.
 
 ## Memberships & billing
 
-Kestrel is paid-only. The public site and competition pages stay visible; player intelligence, the live centre and every analysis workbench open only when `/api/me` returns an active subscription. A visitor chooses a plan, completes checkout, and lands on `#/account` with access already active. Cancelling keeps access until the end of the paid period.
+Kestrel is in its free test phase. The public site and competition pages stay visible; player intelligence, the live centre and every analysis workbench open when `/api/me` returns an active subscription. A visitor chooses a plan, creates an account on that browser, and lands on `#/account` with access already open. No card, email link or owner approval is required. Stripe remains available for a later paid phase.
 
 The server exposes `/api/me`, `/api/subscribe`, `/api/cancel`, `/api/stripe/confirm`, `/api/auth/magic`, `/api/billing/portal` and `/api/health`.
 
@@ -67,7 +67,7 @@ PUBLIC_URL=https://your-domain.example
 
 The checkout session is created server-side and redirects to Stripe. Without configured price IDs the server creates dynamic `price_data` from the plan catalog, so a Stripe secret key is enough to start. `DEMO_PAYMENTS=1` is a local test bypass only; never enable it on a public deployment.
 
-Without Stripe, add a **private payment link** in the owner console (`Setup`) or `KESTREL_PAYMENT_LINK`. Plan buttons then send the member to that link. If neither is configured, the plan dialog records a payment request in the owner console instead of pretending to charge.
+Without Stripe, the plan dialog creates the account and opens the workbench immediately as free test access. The owner console records the plan choice for tracking only; it has no approval, activation or revocation controls.
 
 With `DATABASE_URL` set, subscription state, beta requests, members, analytics, auth tokens and the email outbox are persisted in Postgres; `.kestrel-data` remains a local cache and the fallback when no database is configured. The HTTP-only `kestrel_uid` cookie identifies the browser. Never commit `.kestrel-data`.
 

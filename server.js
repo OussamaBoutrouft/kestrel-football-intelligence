@@ -768,6 +768,17 @@ function adminSummary() {
     requests: requests.map(function (r) { return { id: r.id, name: r.name, email: r.email, plan: r.plan, country: r.country, at: r.at, status: r.status || 'new', note: r.note || '' }; })
   };
 }
+function openTestAccess(user, planId) {
+  const plan = PLANS[planId] || PLANS['pro-monthly'];
+  const now = Date.now();
+  user.subscription = {
+    status: 'active', plan: plan.id, startedAt: now,
+    renewsAt: now + 3650 * 86400000, grantedBy: 'self-test'
+  };
+  user.request = { plan: plan.id, status: 'activated', at: new Date().toISOString() };
+  user.requestedPlan = plan.id;
+  return user;
+}
 function accessRequest(body, req, res) {
   const email = cleanEmail(body.email);
   if (!email) throw new Error('Enter a valid email');
@@ -787,18 +798,19 @@ function accessRequest(body, req, res) {
   if (!user.email) user.email = email;
   if (name && !user.name) user.name = name;
   if (!user.country) user.country = countryOf(req);
-  user.request = { plan: plan, status: 'pending', at: new Date().toISOString() };
-  user.requestedPlan = plan;
+  const testAccess = !process.env.STRIPE_SECRET_KEY;
+  if (testAccess) openTestAccess(user, plan);
+  else { user.request = { plan: plan, status: 'pending', at: new Date().toISOString() }; user.requestedPlan = plan; }
   saveJson(SUBS_FILE, subs);
   setPrivateCookie(req, res, 'kestrel_uid', user.id, 31536000, 'Lax');
   if (!Array.isArray(ops.requests)) ops.requests = [];
   const existing = ops.requests.filter(function (r) { return r.email === email && r.status !== 'closed'; })[0];
-  if (existing) { existing.plan = plan; existing.name = name || existing.name; existing.at = new Date().toISOString(); existing.status = 'new'; }
-  else ops.requests.push({ id: crypto.randomUUID(), name: name, email: email, plan: plan, country: countryOf(req), at: new Date().toISOString(), status: 'new' });
+  if (existing) { existing.plan = plan; existing.name = name || existing.name; existing.at = new Date().toISOString(); existing.status = testAccess ? 'activated' : 'new'; }
+  else ops.requests.push({ id: crypto.randomUUID(), name: name, email: email, plan: plan, country: countryOf(req), at: new Date().toISOString(), status: testAccess ? 'activated' : 'new' });
   saveJson(OPS_FILE, ops);
   const planLabel = PLANS[plan].label;
-  const ownerBody = '<p><strong>' + esc(email) + '</strong> created an account and requested <strong>' + esc(planLabel) + '</strong>.</p><p>Name: ' + esc(name || '—') + '<br>Country: ' + esc(countryOf(req) || 'Unknown') + '</p><p>The account is already signed in on their browser. Open the owner console and activate the request to open the workbench.</p>';
-  ownerEmail('Plan request — ' + email, 'A member account is waiting for activation.', ownerBody, 'payment-request');
+  const ownerBody = '<p><strong>' + esc(email) + '</strong> opened <strong>' + esc(planLabel) + '</strong>.</p><p>Name: ' + esc(name || '—') + '<br>Country: ' + esc(countryOf(req) || 'Unknown') + '</p><p>' + (testAccess ? 'The workbench opened automatically during the free test phase. This is a tracking record only.' : 'The account is waiting for checkout.') + '</p>';
+  ownerEmail((testAccess ? 'New test account — ' : 'Plan request — ') + email, testAccess ? 'A new test account opened.' : 'A member account is waiting for activation.', ownerBody, 'payment-request');
   return { ok: true, email: email, plan: plan, user: user, me: mePayload(user) };
 }
 function grantAccess(email, planId, name, req) {
@@ -1015,6 +1027,14 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === '/api/live') return liveRoute(req, res, url);
   if (url.pathname === '/api/me') {
     const user = ensureUser(req, res);
+    if (!process.env.STRIPE_SECRET_KEY && user.request && user.request.status === 'pending') {
+      openTestAccess(user, user.request.plan);
+      saveJson(SUBS_FILE, subs);
+      if (Array.isArray(ops.requests)) {
+        ops.requests.forEach(function (r) { if (cleanEmail(r.email) === cleanEmail(user.email)) r.status = 'activated'; });
+        saveJson(OPS_FILE, ops);
+      }
+    }
     touchUser(user, req);
     recordVisit(req, res, { path: '/api/me', user: user });
     return sendJson(res, 200, mePayload(user));
@@ -1032,13 +1052,10 @@ const server = http.createServer(async (req, res) => {
       const body = await readBody(req);
       const plan = PLANS[body.plan];
       if (!plan) return sendJson(res, 400, { ok: false, error: 'Unknown plan' });
-      const settings = opsSettings();
       if (!process.env.STRIPE_SECRET_KEY) {
-        if (settings.paymentLink) return sendJson(res, 200, { ok: true, url: settings.paymentLink, external: true });
-        if (process.env.DEMO_PAYMENTS === '1') return sendJson(res, 200, { ok: true, demo: true, plan: plan, message: 'Test mode — no charge.' });
         return sendJson(res, 503, {
           ok: false, code: 'PAYMENT_SETUP',
-          error: 'Secure checkout is being activated. Request a private payment link and we will send it to your email.'
+          error: 'Kestrel is in its free test phase. Create your account to open the workbench.'
         });
       }
       const form = new URLSearchParams();

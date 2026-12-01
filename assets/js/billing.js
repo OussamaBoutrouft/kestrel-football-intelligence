@@ -34,7 +34,7 @@
     if (btn) {
       btn.classList.remove('is-trial', 'is-active', 'is-expired');
       btn.classList.add(s.active ? 'is-active' : 'is-expired');
-      if (label) label.textContent = s.active ? (s.plan && s.plan.indexOf('club') === 0 ? 'Club' : 'Pro') : (pending ? 'Pending' : 'Membership');
+      if (label) label.textContent = s.active ? (s.plan && s.plan.indexOf('club') === 0 ? 'Club' : 'Pro') : (pending ? 'Saved' : 'Membership');
       btn.title = s.active ? 'Membership active — open your account' : 'Unlock the Kestrel workbench';
     }
     btn && btn.setAttribute('aria-label', (s.active ? 'Membership active' : 'Membership options') + ' — open account');
@@ -48,7 +48,7 @@
     });
     var stateEls = U.$$('[data-kb-state]');
     stateEls.forEach(function (el) {
-      el.textContent = s.active ? 'Your ' + (s.plan.indexOf('club') === 0 ? 'Club' : 'Pro') + ' plan is active.' : (pending ? 'Your ' + KB.plan(req.plan).label + ' request is saved. Activation is pending.' : 'No active plan. Choose a plan to unlock the workbench.');
+      el.textContent = s.active ? 'Your ' + (s.plan.indexOf('club') === 0 ? 'Club' : 'Pro') + ' plan is active.' : (pending ? 'Your ' + KB.plan(req.plan).label + ' plan is saved. Access opens automatically.' : 'No active plan. Choose a plan to unlock the workbench.');
     });
     global.dispatchEvent(new Event('kestrel:access'));
   };
@@ -105,12 +105,12 @@
   KB.requestAccess = function (planId, email) {
     var plans = (KB.state && KB.state.plans) || KB.FALLBACK;
     var plan = plans.filter(function (p) { return p.id === planId; })[0] || plans[0];
-    U.modal('<div class="modal-head"><div><div class="eyebrow">Member account</div><h2 style="font-size:28px;letter-spacing:-.05em;margin-top:6px">Create your account.</h2><p class="sub" style="margin-top:8px">Checkout is not connected on this installation. We create your account on this browser now — no email link, no waiting. The plan request is then saved for review by the Kestrel team.</p></div><button class="icon-btn" data-close aria-label="Close">✕</button></div>' +
+    U.modal('<div class="modal-head"><div><div class="eyebrow">Member account</div><h2 style="font-size:28px;letter-spacing:-.05em;margin-top:6px">Create your account.</h2><p class="sub" style="margin-top:8px">The test phase is free: no card, no approval, no email link. Create your account on this browser and the full workbench opens immediately.</p></div><button class="icon-btn" data-close aria-label="Close">✕</button></div>' +
       '<div class="field"><label for="reqName">Name</label><input id="reqName" type="text" placeholder="Your name" autocomplete="name"></div>' +
       '<div class="field"><label for="reqEmail">Email</label><input id="reqEmail" type="email" placeholder="you@club.com" value="' + U.esc(email || '') + '" autocomplete="email"></div>' +
-      '<div class="checkout-summary"><div><span>Plan</span><b>' + U.esc(plan.label) + '</b></div><div><span>Billing</span><b>' + (plan.interval === 'year' ? 'Annual' : 'Monthly') + '</b></div><div><span>Today</span><b>' + euro(plan.amount) + '</b></div></div>' +
+      '<div class="checkout-summary"><div><span>Plan</span><b>' + U.esc(plan.label) + '</b></div><div><span>Phase</span><b>Free test</b></div><div><span>Today</span><b>€0</b></div></div>' +
       '<div class="modal-actions"><button class="btn btn-brand" id="reqSend">Create my account</button><button class="btn" data-close>Not now</button></div>' +
-      '<p class="fine">No card is collected here. Your account is saved on this browser; the workbench opens when the plan is activated.</p>');
+      '<p class="fine">No payment is collected during the test phase. Your account stays signed in on this browser.</p>');
     U.$$('#modal-root [data-close]').forEach(function (b) { b.addEventListener('click', U.closeModal); });
     var send = U.$('#reqSend');
     if (send) send.addEventListener('click', function () {
@@ -124,7 +124,7 @@
           KB.apply(d);
           U.closeModal();
           location.hash = '#/account';
-          U.toast('Account created — activation pending');
+          U.toast('Account created — workbench open');
         }).catch(function (e) { send.disabled = false; send.textContent = 'Create my account'; U.toast(e.message, 'error'); });
     });
   };
@@ -143,7 +143,7 @@
       fetch('/api/activate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ plan: plan.id, email: (U.$('#coEmail') || {}).value || '' }) })
         .then(function (r) { return r.json(); }).then(function (d) {
           if (!d.ok) throw new Error(d.error || 'Could not activate');
-          KB.apply(d); U.closeModal(); U.toast(plan.name + ' access activated');
+          KB.apply(d); U.closeModal(); U.toast(plan.name + ' access is open');
           location.hash = '#/account';
           if (global.KAPP) global.KAPP.render();
         }).catch(function (e) { act.disabled = false; act.textContent = 'Try again'; U.toast(e.message, 'error'); });
@@ -159,12 +159,13 @@
     var proY = plans.filter(function (p) { return p.id === 'pro-yearly'; })[0];
     var club = plans.filter(function (p) { return p.id === 'club-monthly'; })[0];
     var until = s.endsAt ? new Date(s.endsAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
-    var status = s.active ? 'You are on ' + (s.plan.indexOf('club') === 0 ? 'Club' : 'Pro') + (s.cancelAtPeriodEnd ? '. Access ends on ' + until + '.' : '.') : 'Your membership is not active. Choose a plan to unlock the workbench.';
-    var cancelUI = s.active ? (s.cancelAtPeriodEnd ? '<span class="fine">Cancels on ' + until + '</span>' : '<button class="link-btn" id="kbCancel" type="button">Cancel subscription</button>') : '';
+    var free = KB.billing !== 'stripe' || KB.demo;
+    var status = s.active ? 'You are on ' + (s.plan.indexOf('club') === 0 ? 'Club' : 'Pro') + (s.cancelAtPeriodEnd ? '. Access ends on ' + until + '.' : '.') : (free ? 'Test phase — choose any plan and the full workbench opens immediately. No card is required.' : 'Your membership is not active. Choose a plan to unlock the workbench.');
+    var cancelUI = s.active ? (s.cancelAtPeriodEnd ? '<span class="fine">Cancels on ' + until + '</span>' : (free ? '' : '<button class="link-btn" id="kbCancel" type="button">Cancel subscription</button>')) : '';
     U.modal('<div class="modal-head"><div><div class="eyebrow">Kestrel access</div><h2 style="font-size:28px;letter-spacing:-.05em;margin-top:6px">Choose your edge.</h2><p class="sub" style="margin-top:8px">' + status + '</p></div><button class="icon-btn" data-close aria-label="Close">✕</button></div>' +
-      '<div class="upgrade-grid"><div class="upgrade-card"><div class="eyebrow">Pro</div><div class="up-price">' + euro(proM.amount) + '<small>/month</small></div><p>For independent scouts and analysts.</p><ul><li>Full player database + exports</li><li>Live centre and match models</li><li>AI Scout and Intelligence Lab</li><li>Unlimited shortlists and reports</li></ul><button class="btn btn-brand btn-block" data-buy="' + proM.id + '">Choose Pro</button>' + (proY ? '<button class="link-btn" data-buy="' + proY.id + '">or ' + euro(proY.amount) + '/year — save ' + Math.round((1 - proY.amount / (proM.amount * 12)) * 100) + '%</button>' : '') + '</div>' +
-      '<div class="upgrade-card featured"><div class="eyebrow">Club</div><div class="up-price">' + euro(club ? club.amount : 49) + '<small>/month</small></div><p>For recruitment rooms and agencies.</p><ul><li>Everything in Pro</li><li>Shared shortlists and report workspace</li><li>Priority data refresh</li><li>Up to 5 seats</li></ul><button class="btn btn-block" data-buy="' + (club ? club.id : 'club-monthly') + '">Choose Club</button></div></div>' +
-      '<div class="upgrade-foot"><span>' + U.icon('shield', 14) + ' Cancel anytime. Secure hosted checkout.</span><span>' + (KB.demo ? 'Test mode — no charge' : (KB.billing === 'stripe' ? 'Stripe secure checkout' : (KB.state && KB.state.paymentLink ? 'Secure payment link' : 'Activation after review'))) + '</span></div>' +
+      '<div class="upgrade-grid"><div class="upgrade-card"><div class="eyebrow">Pro</div><div class="up-price">' + (free ? 'Free' : euro(proM.amount) + '<small>/month</small>') + '</div><p>For independent scouts and analysts.</p><ul><li>Full player database + exports</li><li>Live centre and match models</li><li>AI Scout and Intelligence Lab</li><li>Unlimited shortlists and reports</li></ul><button class="btn btn-brand btn-block" data-buy="' + proM.id + '">Choose Pro</button>' + (proY ? '<button class="link-btn" data-buy="' + proY.id + '">' + (free ? 'or annual access — same free test' : 'or ' + euro(proY.amount) + '/year — save ' + Math.round((1 - proY.amount / (proM.amount * 12)) * 100) + '%') + '</button>' : '') + '</div>' +
+      '<div class="upgrade-card featured"><div class="eyebrow">Club</div><div class="up-price">' + (free ? 'Free' : euro(club ? club.amount : 49) + '<small>/month</small>') + '</div><p>For recruitment rooms and agencies.</p><ul><li>Everything in Pro</li><li>Shared shortlists and report workspace</li><li>Priority data refresh</li><li>Up to 5 seats</li></ul><button class="btn btn-block" data-buy="' + (club ? club.id : 'club-monthly') + '">Choose Club</button></div></div>' +
+      '<div class="upgrade-foot"><span>' + U.icon('shield', 14) + (free ? ' Free during the test phase. No card required.' : ' Cancel anytime. Secure hosted checkout.') + '</span><span>' + (free ? 'Free test access' : (KB.billing === 'stripe' ? 'Stripe secure checkout' : (KB.state && KB.state.paymentLink ? 'Secure payment link' : 'Free test access'))) + '</span></div>' +
       (cancelUI ? '<div class="upgrade-cancel">' + cancelUI + '</div>' : ''));
     U.$$('#modal-root [data-close]').forEach(function (b) { b.addEventListener('click', U.closeModal); });
     U.$$('#modal-root [data-buy]').forEach(function (b) { b.addEventListener('click', function () { var id = b.getAttribute('data-buy'); b.disabled = true; b.textContent = 'Opening…'; KB.checkout(id).catch(function (e) { b.disabled = false; b.textContent = 'Try again'; U.toast(e.message, 'error'); }); }); });
