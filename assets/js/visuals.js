@@ -36,6 +36,24 @@
   var H2H_KEYS = ['goals', 'xg', 'chances', 'dribbles', 'aer', 'passes', 'recoveries'];
   var SPREAD_KEYS = ['chances', 'xg', 'dribbles', 'passes'];
 
+  var GK_METRICS = [
+    { k: 'savepct', label: 'Save %', short: 'SV%', d: 1 },
+    { k: 'csPct', label: 'Clean sheet %', short: 'CS%', d: 0 },
+    { k: 'passPct', label: 'Pass %', short: 'PAS%', d: 1 },
+    { k: 'passes', label: 'Passes / 90', short: 'Passes', d: 1 },
+    { k: 'recoveries', label: 'Recoveries / 90', short: 'Recoveries', d: 2 },
+    { k: 'aer', label: 'Aerials / 90', short: 'Aerials', d: 2 },
+    { k: 'defAct', label: 'Def actions / 90', short: 'Def actions', d: 2 }
+  ];
+  var GK_SCORE_KEYS = ['savepct', 'csPct', 'passPct', 'passes', 'recoveries', 'aer', 'defAct'];
+  var GK_H2H_KEYS = ['savepct', 'csPct', 'passPct', 'passes', 'recoveries', 'aer', 'defAct'];
+  var GK_SPREAD_KEYS = ['savepct', 'csPct', 'passPct', 'recoveries'];
+  function isGK(p) { return !!(p && (p.g === 'GK' || p.pos === 'GK')); }
+  function metricsFor(p) { return isGK(p) ? GK_METRICS : P_METRICS; }
+  function scoreKeysFor(p) { return isGK(p) ? GK_SCORE_KEYS : SCORE_KEYS; }
+  function h2hKeysFor(a, b) { return isGK(a) && isGK(b) ? GK_H2H_KEYS : H2H_KEYS; }
+  function spreadKeysFor(p) { return isGK(p) ? GK_SPREAD_KEYS : SPREAD_KEYS; }
+
   function esc(v) { return U.esc(v == null ? '' : String(v)); }
   function num(v) { return Number(v || 0); }
   function fmt(v, d) { return v == null || isNaN(v) ? '—' : Number(v).toFixed(d == null ? 2 : d); }
@@ -55,6 +73,9 @@ function lastName(name) {
   function valueOf(p, key) {
     var st = p.st || {};
     var min = Math.max(1, p.min || 0);
+    if (key === 'savepct') return num(st.savepct);
+    if (key === 'csPct') return p.ap ? num(st.cs) / p.ap * 100 : 0;
+    if (key === 'passPct') return num(st.passPct);
     if (key === 'goals') return num(st.g90);
     if (key === 'xg') return num(st.xg90);
     if (key === 'xa') return num(st.xa90);
@@ -385,23 +406,27 @@ function lastName(name) {
 
   function playerScorecard(p, pool, lg) {
     var n = pool.length;
+    var keys = scoreKeysFor(p);
+    var metrics = metricsFor(p);
     var rankBy = {};
-    SCORE_KEYS.forEach(function (k) { rankBy[k] = rankMap(pool, k); });
-    var order = pool.slice().sort(function (a, b) { return valueOf(b, 'goals') - valueOf(a, 'goals') || valueOf(b, 'xg') - valueOf(a, 'xg'); });
+    keys.forEach(function (k) { rankBy[k] = rankMap(pool, k); });
+    var order = pool.slice().sort(function (a, b) {
+      return valueOf(b, keys[0]) - valueOf(a, keys[0]) || valueOf(b, keys[1]) - valueOf(a, keys[1]);
+    });
     var rankOf = {};
     order.forEach(function (x, i) { rankOf[x.id] = i; });
     var list = order.slice(0, 10);
     if (list.indexOf(p) < 0) list = list.slice(0, 9).concat([p]);
-    var head = SCORE_KEYS.map(function (k) {
-      var m = meta(P_METRICS, k);
+    var head = keys.map(function (k) {
+      var m = meta(metrics, k);
       return '<th class="c" title="' + esc(m.label) + '">' + m.short + '</th>';
     }).join('');
     var body = list.map(function (x) {
       var active = x.id === p.id;
-      var cells = SCORE_KEYS.map(function (k) {
+      var cells = keys.map(function (k) {
         var rank = rankBy[k][x.id] == null ? n - 1 : rankBy[k][x.id];
         var level = heatLevel(rank, n);
-        var m = meta(P_METRICS, k);
+        var m = meta(metrics, k);
         return '<td class="c"><span class="kv-heat kv-heat-' + level + '" title="' + esc(m.label + ': ' + fmt(valueOf(x, k), m.d) + ' · #' + (rank + 1) + ' of ' + n) + '">' + fmt(valueOf(x, k), m.d) + '</span></td>';
       }).join('');
       return '<tr class="' + (active ? 'kv-row-on' : '') + '">' +
@@ -411,11 +436,12 @@ function lastName(name) {
           '<span><b>' + esc(x.n) + (active ? '<i class="kv-you-pill">You</i>' : '') + '</b><small>' + UI.teamBadge(x.t, 13, 'kv-mini-crest') + esc(KD.team(x.t).short) + ' · ' + esc(x.pos) + '</small></span>' +
         '</a></td>' + cells + '</tr>';
     }).join('');
+    var foot = isGK(p) ? 'Save %, clean sheet %, pass %, passes, recoveries, aerials and defensive actions. Shade = percentile inside the cohort. Minimum 450 minutes, same position group, same competition.' : 'Shade = percentile inside the cohort. Minimum 450 minutes, same position group, same competition (global fallback when the league cohort is thin).';
     return '<div class="card kv-card kv-score-card" data-reveal id="kvScorecard">' +
       '<div class="card-head kv-card-head"><div><h3>The position, in seven columns.</h3><p class="kv-card-sub">Every qualified peer in ' + esc(lg.short) + ', ranked the same way. The active profile is pinned, even outside the top ten.</p></div><span class="badge">' + n + ' peers</span></div>' +
       '<div class="kv-mobile-hint">Swipe across all seven measures <span>→</span></div>' +
       '<div class="kv-score-scroll"><table class="kv-score-table"><thead><tr><th class="c kv-sc-rank">#</th><th>Player</th>' + head + '</tr></thead><tbody>' + body + '</tbody></table></div>' +
-      '<div class="kv-chart-foot"><span>Shade = percentile inside the cohort. Minimum 450 minutes, same position group, same competition (global fallback when the league cohort is thin).</span><span class="mono">' + esc(lg.short) + ' · ' + esc(p.pos) + '</span></div>' +
+      '<div class="kv-chart-foot"><span>' + foot + '</span><span class="mono">' + esc(lg.short) + ' · ' + esc(p.pos) + '</span></div>' +
     '</div>';
   }
 
@@ -449,7 +475,7 @@ function lastName(name) {
   }
 
   function spreadBody(p, pool, key) {
-    var m = meta(P_METRICS, key);
+    var m = meta(metricsFor(p), key);
     var model = spreadPositions(p, pool, key);
     var n = pool.length;
     var qn = Math.max(1, Math.ceil(n * 0.25));
@@ -489,9 +515,11 @@ function lastName(name) {
   }
 
   function spreadCard(p, pool, key) {
-    var m = meta(P_METRICS, key);
-    var buttons = SPREAD_KEYS.map(function (k) {
-      var b = meta(P_METRICS, k);
+    var metrics = metricsFor(p);
+    var keys = spreadKeysFor(p);
+    var m = meta(metrics, key);
+    var buttons = keys.map(function (k) {
+      var b = meta(metrics, k);
       return '<button type="button" data-kv-metric="' + k + '"' + (k === key ? ' class="on" aria-pressed="true"' : ' aria-pressed="false"') + '>' + b.short + '</button>';
     }).join('');
     return '<div class="card kv-card kv-spread-card" data-reveal id="kvSpread">' +
@@ -502,8 +530,8 @@ function lastName(name) {
     '</div>';
   }
 
-  function h2hMetricRow(a, b, pool, key) {
-    var m = meta(P_METRICS, key);
+  function h2hMetricRow(a, b, pool, key, metrics) {
+    var m = meta(metrics || P_METRICS, key);
     var av = valueOf(a, key), bv = valueOf(b, key);
     var vals = pool.map(function (x) { return valueOf(x, key); });
     var max = Math.max.apply(null, vals.concat([av, bv]));
@@ -529,8 +557,10 @@ function lastName(name) {
   function h2hCard(a, b, opts) {
     opts = opts || {};
     var pool = VIZ.playerCohort(a);
+    var keys = h2hKeysFor(a, b);
+    var metrics = isGK(a) && isGK(b) ? GK_METRICS : P_METRICS;
     var lead = 0, trail = 0;
-    H2H_KEYS.forEach(function (k) {
+    keys.forEach(function (k) {
       var av = valueOf(a, k), bv = valueOf(b, k);
       if (av > bv) lead++; else if (bv > av) trail++;
     });
@@ -541,7 +571,7 @@ function lastName(name) {
         return '<option value="' + r.id + '"' + (r.id === b.id ? ' selected' : '') + '>' + esc(r.n) + ' · ' + esc(KD.team(r.t).short) + '</option>';
       }).join('') + '</select></label>';
     }
-    var rows = H2H_KEYS.map(function (k) { return h2hMetricRow(a, b, pool, k); }).join('');
+    var rows = keys.map(function (k) { return h2hMetricRow(a, b, pool, k, metrics); }).join('');
     return '<div class="card kv-card kv-h2h" data-reveal>' +
       '<div class="kv-h2h-top"><div><div class="eyebrow no-rule">Head to head</div><h3>' + line + '</h3><p>Seven measures, the full qualified cohort behind each tick. Right is better; the dashed line is the cohort average.</p></div>' +
       '<div class="kv-h2h-tools">' + options + (opts.showFull === false ? '' : '<a class="btn btn-sm" href="#/compare?ids=' + a.id + ',' + b.id + '">' + U.icon('layers', 14) + ' Full compare</a>') + '</div></div>' +
@@ -569,7 +599,7 @@ function lastName(name) {
       '<div class="kv-section-head" data-reveal><div><div class="eyebrow">Season intelligence · ' + esc(lg.short) + ' ' + esc(lg.season) + '</div><h2>Beyond the season totals.</h2><p>The profile in three dimensions: where the output ranks, how the whole position is distributed, and what happens when two players are read on the same seven measures.</p></div>' +
       '<div class="kv-jump"><button type="button" data-kv-jump="kvScorecard">Scorecard</button><button type="button" data-kv-jump="kvSpread">Spread</button><button type="button" data-kv-jump="kvH2H">Head to head</button></div></div>' +
       playerScorecard(p, pool, lg) +
-      spreadCard(p, pool, 'chances') +
+      spreadCard(p, pool, isGK(p) ? 'savepct' : 'chances') +
       '<div id="kvH2H">' + h2hCard(p, rival, { selectable: true, rivals: rivals }) + '</div>' +
     '</section>';
   };
@@ -580,9 +610,19 @@ function lastName(name) {
   };
 
   /* ---------- interactions ---------- */
+  function centerSpread(root) {
+    var sc = U.$('.kv-spread-scroll', root);
+    if (!sc || sc.scrollWidth <= sc.clientWidth + 2) return;
+    var active = U.$('.kv-spread-marker.is-active', sc);
+    if (!active) return;
+    var left = active.offsetLeft + active.offsetWidth / 2 - sc.clientWidth / 2;
+    sc.scrollLeft = U.clamp(left, 0, sc.scrollWidth - sc.clientWidth);
+  }
+
   VIZ.mount = function (root, ctx) {
     if (!root || root.dataset.kvBound === '1') return;
     root.dataset.kvBound = '1';
+    centerSpread(root);
     root.addEventListener('click', function (e) {
       var jump = e.target.closest('[data-kv-jump]');
       if (jump) {
@@ -600,7 +640,10 @@ function lastName(name) {
         b.setAttribute('aria-pressed', on ? 'true' : 'false');
       });
       var body = U.$('[data-kv-spread-body]', card);
-      if (body) body.outerHTML = spreadBody(ctx.player, ctx.pool, btn.getAttribute('data-kv-metric'));
+      if (body) {
+        body.outerHTML = spreadBody(ctx.player, ctx.pool, btn.getAttribute('data-kv-metric'));
+        centerSpread(card);
+      }
     });
     root.addEventListener('change', function (e) {
       if (e.target.id !== 'kvH2HRival' || !ctx || !ctx.player) return;
