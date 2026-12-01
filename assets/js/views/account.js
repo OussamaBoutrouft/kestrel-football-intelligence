@@ -78,6 +78,14 @@
         U.toast('Still pending — no email needed. Check back here.');
       }).catch(function () { refresh.disabled = false; refresh.textContent = 'Check status'; U.toast('Could not check status', 'error'); });
     });
+    if (refresh) {
+      var pendingWatch = setInterval(function () {
+        if (!document.body.contains(refresh)) { clearInterval(pendingWatch); return; }
+        fetch('/api/me', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) {
+          if (d.ok && d.subscription && d.subscription.active) { clearInterval(pendingWatch); KB.apply(d); location.reload(); }
+        }).catch(function () {});
+      }, 20000);
+    }
     var logout = U.$('#acctLogout');
     if (logout) logout.addEventListener('click', function () {
       fetch('/api/logout', { method: 'POST' }).then(function () { location.hash = '#/'; location.reload(); });
