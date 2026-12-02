@@ -67,6 +67,18 @@ Set the webhook destination in Paddle to **https://kestrel-football-intelligence
 
 In Paddle, create the three prices and paste their `pri_...` IDs above. Set **Checkout > Checkout configuration > Default payment link** to `https://kestrel-football-intelligence.onrender.com/?billing=success#/account`, and approve the site domain under **Website approval** for live checkout. The browser is returned to that URL after payment; the webhook activates access even if the return is interrupted.
 
+### Create the catalog without clicking through the dashboard
+
+The repository includes `tools/paddle-catalog.mjs`, which creates exactly the Kestrel catalog and prints the Render mapping. It is idempotent: products are reused by name and prices by description, so it is safe to rerun.
+
+```bash
+PADDLE_API_KEY="pdl_sdbx_..." node tools/paddle-catalog.mjs --environment sandbox --out .kestrel-data/paddle-catalog.sandbox.json
+```
+
+After a successful sandbox purchase, repeat with `--environment live --confirm-live`. The live guard is deliberate: sandbox and live IDs are not interchangeable.
+
+The script creates **Kestrel Pro** (€19/month, €180/year) and **Kestrel Club** (€49/month), with a `saas` tax category and no trial. It does not create USD Starter/Pro/Advanced products, a 7-day trial, or UK/Ireland/Australia overrides: those were Paddle's example values, not Kestrel's established offer. Country overrides can be added later without changing these base prices.
+
 When Paddle is configured, the pricing cards switch from "Free" to the euro amounts, checkout opens Paddle's hosted page, and **Manage billing** opens the Paddle customer portal. Without both the API key and webhook secret, Kestrel keeps the free-test fallback so local development and the current public test still work.
 
 The server exposes `/api/me`, `/api/subscribe`, `/api/cancel`, `/api/paddle/checkout`, `/api/paddle/confirm`, `/api/paddle/portal`, `/api/paddle/webhook`, `/api/paddle/config`, `/api/stripe/confirm`, `/api/auth/magic`, `/api/billing/portal` and `/api/health`.
