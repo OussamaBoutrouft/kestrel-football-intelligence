@@ -56,7 +56,7 @@ if (key.startsWith(expectedPrefix) && ['sandbox', 'production'].includes(target)
     const found = destinations.find((d) => d.destination === wanted && d.active !== false);
     check(!!found, 'Active webhook destination points at ' + wanted + '.');
     if (found) {
-      const events = found.subscribed_events || [];
+      const events = (found.subscribed_events || []).map((e) => (typeof e === 'string' ? e : e && e.name)).filter(Boolean);
       for (const ev of ['transaction.completed', 'subscription.created', 'subscription.updated', 'subscription.canceled', 'customer.created', 'customer.updated']) {
         check(events.includes(ev), 'Destination subscribes to ' + ev + '.');
       }
