@@ -48,9 +48,17 @@ if (KB.paintPricing) KB.paintPricing();
           U.$$('[data-buy]').forEach(function (b) {
             if (b._bound) return; b._bound = true;
             b.addEventListener('click', function () {
-              if (!KB.ready) { U.toast('Checking your access…'); KB.init().then(function () { KB.checkout(b.getAttribute('data-buy')); }); return; }
+              if (!KB.ready) {
+                U.toast('Checking your access…');
+                KB.init().then(function () { return KB.checkout(b.getAttribute('data-buy')); }).catch(function (e) { U.toast(e.message || 'Checkout unavailable', 'error'); });
+                return;
+              }
               if (KB.sub().active) { location.hash = '#/account'; return; }
-              KB.checkout(b.getAttribute('data-buy'));
+              b.disabled = true;
+              KB.checkout(b.getAttribute('data-buy')).catch(function (e) {
+                b.disabled = false;
+                U.toast(e.message || 'Checkout unavailable', 'error');
+              });
             });
           });
           if (ctx.q.get('billing') === 'success') { U.toast('Payment received — refreshing access'); KB.init(); }

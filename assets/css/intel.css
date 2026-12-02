@@ -206,6 +206,7 @@
 .price-card .btn-block { width: 100%; }
 .price-fine { display: block; margin-top: 8px; color: var(--muted); font: 500 8.5px/1.4 var(--font-mono); text-align: center; }
 .pricing-note { display: flex; flex-wrap: wrap; justify-content: center; gap: 20px; padding: 20px 0 0; } .pricing-note span { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 10px; } .pricing-note svg { color: var(--brand); }
+.pricing-member { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 8px; margin-top: 16px; } .pricing-member span { color: var(--muted); font-size: 11px; } .pricing-member a { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; color: var(--ink); font-size: 11px; text-decoration: underline; text-underline-offset: 3px; } .pricing-member a:hover { color: var(--brand); } .pricing-member-sep { color: var(--line); }
 .compare-table { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
 .compare-head, .compare-row { display: grid; grid-template-columns: 1.7fr .7fr .7fr; align-items: center; gap: 14px; padding: 11px 16px; }
 .compare-head { background: var(--surface-2); border-bottom: 1px solid var(--line); color: var(--muted); font: 600 8.5px/1 var(--font-mono); letter-spacing: .08em; text-transform: uppercase; }
