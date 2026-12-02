@@ -143,12 +143,22 @@ const PLANS = {
 const PLAN_LIST = Object.keys(PLANS).map(k => PLANS[k]);
 
 /* ---------- Paddle Billing (merchant of record) ---------- */
-const PADDLE_RAW_ENV = String(process.env.PADDLE_ENVIRONMENT || process.env.PADDLE_ENV || 'sandbox').toLowerCase();
-const PADDLE_ENV = (PADDLE_RAW_ENV === 'production' || PADDLE_RAW_ENV === 'live') ? 'production' : 'sandbox';
+const PADDLE_RAW_ENV = String(process.env.PADDLE_ENVIRONMENT || process.env.PADDLE_ENV || '').trim().toLowerCase();
+const PADDLE_ENV = PADDLE_RAW_ENV === 'sandbox' ? 'sandbox' : (PADDLE_RAW_ENV === 'production' || PADDLE_RAW_ENV === 'live') ? 'production' : '';
+if ((process.env.PADDLE_API_KEY || process.env.PADDLE_WEBHOOK_SECRET || process.env.PADDLE_CLIENT_TOKEN) && !PADDLE_ENV) {
+console.error('[kestrel] PADDLE_ENV must be "sandbox" or "production". Refusing to guess.');
+process.exit(1);
+}
 const PADDLE_API = PADDLE_ENV === 'production' ? 'https://api.paddle.com' : 'https://sandbox-api.paddle.com';
 const PADDLE_KEY = process.env.PADDLE_API_KEY || '';
 const PADDLE_SECRET = process.env.PADDLE_WEBHOOK_SECRET || '';
-const PADDLE_READY = !!(PADDLE_KEY && PADDLE_SECRET);
+const PADDLE_CLIENT_TOKEN = String(process.env.PADDLE_CLIENT_TOKEN || '').trim();
+const PADDLE_READY = !!(PADDLE_KEY && PADDLE_SECRET && PADDLE_ENV);
+const PADDLE_CLIENT_READY = !!(PADDLE_ENV && PADDLE_CLIENT_TOKEN && (PADDLE_ENV === 'production' ? PADDLE_CLIENT_TOKEN.indexOf('live_') === 0 : PADDLE_CLIENT_TOKEN.indexOf('test_') === 0));
+if (PADDLE_CLIENT_TOKEN && !PADDLE_CLIENT_READY) {
+console.error('[kestrel] PADDLE_CLIENT_TOKEN must start with "test_" in sandbox and "live_" in production. Refusing to start with a mismatched token.');
+process.exit(1);
+}
 const ESCROW_FILE = path.join(PRIVATE_DIR, 'escrow.json');
 const PADDLE_PRICE_ENV = { 'pro-monthly': 'PADDLE_PRICE_PRO_MONTHLY', 'pro-yearly': 'PADDLE_PRICE_PRO_YEARLY', 'club-monthly': 'PADDLE_PRICE_CLUB_MONTHLY' };
 const PADDLE_BILLING = PADDLE_READY ? 'paddle' : (process.env.STRIPE_SECRET_KEY ? 'stripe' : 'unconfigured');
@@ -157,8 +167,14 @@ function paddlePriceId(planId) {
 const raw = String(process.env[PADDLE_PRICE_ENV[planId]] || '').trim();
 return /^pri_[a-z\d]{26}$/.test(raw) ? raw : '';
 }
+function posterCountry(req) {
+const headers = req.headers || {};
+const h = function (name) { const v = headers[name]; return String(Array.isArray(v) ? v[0] : v || '').trim(); };
+const candidate = h('cf-ipcountry') || h('x-vercel-ip-country') || h('x-country-code') || h('x-geo-country');
+return { code: /^[A-Za-z]{2}$/.test(candidate) ? candidate.toUpperCase() : '', source: candidate ? 'header' : 'ip' };
+}
 function paddleCheckoutReady() {
-return PADDLE_READY && Object.keys(PADDLE_PRICE_ENV).every(function (k) { return !!paddlePriceId(k); });
+return PADDLE_READY && PADDLE_CLIENT_READY && Object.keys(PADDLE_PRICE_ENV).every(function (k) { return !!paddlePriceId(k); });
 }
 async function startPaddleCheckout(user, plan, email) {
 const priceId = paddlePriceId(plan.id);
@@ -244,19 +260,133 @@ saveJson(SUBS_FILE, subs);
 }
 return linked;
 }
+/* ---------- Paddle mirror: customers / subscriptions (typed, idempotent upserts) ---------- */
+const PADDLE_MIRROR_FILE = path.join(PRIVATE_DIR, 'paddle-mirror.json');
+const SUBSCRIPTION_STATUSES = ['active', 'trialing', 'past_due', 'paused', 'canceled'];
+function loadMirror() {
+const m = loadJson(PADDLE_MIRROR_FILE, null);
+if (!m || typeof m !== 'object') return { customers: {}, subscriptions: {}, updatedAt: null };
+if (!m.customers || typeof m.customers !== 'object') m.customers = {};
+if (!m.subscriptions || typeof m.subscriptions !== 'object') m.subscriptions = {};
+return m;
+}
+let mirror = loadMirror();
+function saveMirror() {
+mirror.updatedAt = new Date().toISOString();
+writeLocal(PADDLE_MIRROR_FILE, mirror);
+}
+function mirrorCustomer(customer, occurredAt) {
+if (!customer || !customer.id) return { ok: false, reason: 'missing-customer' };
+const prev = mirror.customers[customer.id] || {};
+const at = String(occurredAt || new Date().toISOString());
+const existing = prev.lastEventAt ? Date.parse(prev.lastEventAt) : 0;
+if (existing && Date.parse(at) < existing) return { ok: true, stale: true, customerId: customer.id };
+const customData = customer.custom_data || {};
+mirror.customers[customer.id] = {
+customerId: customer.id,
+email: cleanEmail(customer.email) || prev.email || '',
+name: cleanText(customer.name || (customData && customData.name) || prev.name || '', 80),
+userId: (customData && customData.user_id) || prev.userId || '',
+status: customer.status || prev.status || 'active',
+createdAt: prev.createdAt || customer.created_at || null,
+updatedAt: at,
+lastEventAt: at
+};
+saveMirror();
+return { ok: true, customerId: customer.id };
+}
+function mirrorSubscription(sub, occurredAt) {
+if (!sub || !sub.id) return { ok: false, reason: 'missing-subscription' };
+const prev = mirror.subscriptions[sub.id] || {};
+const at = String(occurredAt || new Date().toISOString());
+const existing = prev.lastEventAt ? Date.parse(prev.lastEventAt) : 0;
+if (existing && Date.parse(at) < existing) return { ok: true, stale: true, subscriptionId: sub.id };
+const first = (Array.isArray(sub.items) && sub.items[0]) || {};
+const price = first.price || {};
+const customData = sub.custom_data || {};
+const change = sub.scheduled_change || null;
+mirror.subscriptions[sub.id] = {
+subscriptionId: sub.id,
+customerId: sub.customer_id || prev.customerId || '',
+userId: prev.userId || (customData && customData.user_id) || '',
+status: String(sub.status || prev.status || ''),
+priceId: price.id || prev.priceId || '',
+productId: price.product_id || prev.productId || '',
+quantity: first.quantity || 1,
+currencyCode: sub.currency_code || prev.currencyCode || '',
+scheduledChangeAction: change && change.action ? String(change.action) : null,
+scheduledChangeAt: change && change.effective_at ? String(change.effective_at) : null,
+paddleCreatedAt: sub.created_at || prev.paddleCreatedAt || null,
+canceledAt: sub.canceled_at || prev.canceledAt || null,
+createdAt: prev.createdAt || at,
+updatedAt: at,
+lastEventAt: at
+};
+saveMirror();
+return { ok: true, subscriptionId: sub.id, status: mirror.subscriptions[sub.id].status };
+}
+function accessFromStatus(status) {
+const s = String(status || '');
+if (s === 'active' || s === 'trialing') return { access: true, reason: s };
+if (s === 'past_due') return { access: false, reason: 'past_due', gracePending: true };
+if (s === 'paused') return { access: false, reason: 'paused' };
+if (s === 'canceled') return { access: false, reason: 'canceled' };
+return { access: false, reason: 'unknown' };
+}
+function subscriptionGrantsAccess(sub) {
+return !!(sub && accessFromStatus(sub.status).access);
+}
+function userPaidAccess(userId) {
+const rows = Object.keys(mirror.subscriptions).map(function (k) { return mirror.subscriptions[k]; }).filter(function (s) { return s && s.userId === userId; });
+if (!rows.length) return null;
+rows.sort(function (a, b) { return Date.parse(b.lastEventAt || 0) - Date.parse(a.lastEventAt || 0); });
+const newest = rows[0];
+return Object.assign({ subscriptionId: newest.subscriptionId, priceId: newest.priceId, productId: newest.productId, scheduledChangeAction: newest.scheduledChangeAction }, accessFromStatus(newest.status));
+}
+function accessPayload(user) {
+const view = subView(user);
+const paid = userPaidAccess(user.id);
+const granted = !!(view && view.active);
+return {
+granted: granted,
+source: granted ? (paid ? 'paddle' : 'local') : 'none',
+status: granted ? (paid ? paid.reason : 'active') : (paid ? paid.reason : 'none'),
+plan: paid && granted ? (view.plan || '') : '',
+subscriptionId: paid ? paid.subscriptionId : '',
+cancelAtPeriodEnd: !!(view && view.cancelAtPeriodEnd),
+endsAt: view ? view.endsAt : null
+};
+}
+
+function paddleCustomerForUser(userId) {
+const rows = Object.keys(mirror.subscriptions).map(function (k) { return mirror.subscriptions[k]; }).filter(function (s) { return s && s.userId === userId && s.customerId; });
+rows.sort(function (a, b) { return Date.parse(b.lastEventAt || 0) - Date.parse(a.lastEventAt || 0); });
+return rows.length ? rows[0].customerId : '';
+}
+function paddleSubscriptionsForUser(userId) {
+return Object.keys(mirror.subscriptions).map(function (k) { return mirror.subscriptions[k]; }).filter(function (s) { return s && s.userId === userId && s.status !== 'canceled'; }).map(function (s) { return s.subscriptionId; });
+}
+
 function applyPaddleSubscription(sub, occurredAt) {
+mirrorSubscription(sub, occurredAt);
 const customerId = sub && sub.customer_id;
 const customer = customerId ? escrowByCustomer(customerId) : null;
 if (!customer || !customer.userId) return { ok: true, skipped: 'customer-not-linked' };
 const user = subs.users[customer.userId];
 if (!user) return { ok: true, skipped: 'user-missing' };
 const status = String(sub.status || '');
-const active = status === 'active' || status === 'trialing';
+const gate = accessFromStatus(status);
+const active = gate.access;
 const previous = user.subscription || {};
+if (!gate.access) {
+// Denied states (paused, past_due, canceled) must revoke access even when the billing period would otherwise still be running.
+previous.graceUntil = null;
+}
 const eventAt = Date.parse(occurredAt || '');
 if (previous.lastPaddleEventAt && eventAt && eventAt < Date.parse(previous.lastPaddleEventAt)) return { ok: true, stale: true, userId: customer.userId };
 const items = (sub.items && sub.items[0] && sub.items[0].price && sub.items[0].price.id) || '';
 const mapped = Object.keys(PADDLE_PRICE_ENV).filter(function (k) { return paddlePriceId(k) && paddlePriceId(k) === items; })[0];
+const periodDays = mapped === 'pro-yearly' ? 365 : 30;
 const scheduled = sub.scheduled_change && sub.scheduled_change.action === 'cancel' ? String(sub.scheduled_change.effective_at || '') : '';
 const canceledAt = String(sub.canceled_at || '');
 user.subscription = Object.assign({}, previous, {
@@ -265,7 +395,7 @@ plan: mapped || previous.plan || customer.plan || 'pro-monthly',
 paddleSubscription: sub.id,
 paddleCustomer: customerId,
 startedAt: sub.started_at ? (Date.parse(sub.started_at) || previous.startedAt) : (previous.startedAt || Date.now()),
-renewsAt: sub.next_billed_at ? Date.parse(sub.next_billed_at) : (active ? previous.renewsAt : (Date.parse(canceledAt) || previous.renewsAt)),
+renewsAt: sub.next_billed_at ? Date.parse(sub.next_billed_at) : (active ? (previous.renewsAt || Date.now() + periodDays * 86400000) : (Date.parse(canceledAt) || previous.renewsAt)),
 cancelAtPeriodEnd: !!scheduled,
 expiresAt: scheduled || (active ? null : (canceledAt || null)),
 lastPaddleEventAt: occurredAt || new Date().toISOString()
@@ -286,29 +416,40 @@ const type = String((event && event.event_type) || '');
 const data = (event && event.data) || {};
 const occurredAt = String((event && event.occurred_at) || '') || new Date().toISOString();
 const custom = data.custom_data || {};
-if (custom && custom.user_id) rememberPaddleCustomer(data.customer_id || (data.customer && data.customer.id), custom);
+const nestedCustomerId = data.customer_id || (data.customer && data.customer.id) || (String(data.id || '').indexOf('ctm_') === 0 ? data.id : '');
+if (custom && custom.user_id) rememberPaddleCustomer(nestedCustomerId, custom);
 const action = paddleSubscriptionAction(type);
 if (action && data.id && String(data.id).indexOf('sub_') === 0) return applyPaddleSubscription(data, occurredAt);
 if (type === 'transaction.completed' || type === 'transaction.paid') {
-rememberPaddleCustomer(data.customer_id || (data.customer && data.customer.id), custom);
-const customerId = data.customer_id || (data.customer && data.customer.id);
-const customer = customerId ? escrowByCustomer(customerId) : null;
+rememberPaddleCustomer(nestedCustomerId, custom);
+const customer = nestedCustomerId ? escrowByCustomer(nestedCustomerId) : null;
 const user = customer && customer.userId ? subs.users[customer.userId] : null;
 const plan = custom && PLANS[custom.plan] ? PLANS[custom.plan] : null;
-if (user && plan && (!user.subscription || user.subscription.status !== 'active')) {
+const previous = (user && user.subscription) || {};
+const eventAt = Date.parse(occurredAt || '');
+if (previous.lastPaddleEventAt && eventAt && eventAt < Date.parse(previous.lastPaddleEventAt)) return { ok: true, stale: true, userId: customer.userId };
+if (user && plan && previous.status !== 'active' && previous.status !== 'trialing' && previous.status !== 'canceled' && previous.status !== 'paused') {
 const now = Date.now();
-user.subscription = Object.assign({}, user.subscription || {}, { status: 'active', plan: plan.id, startedAt: now, renewsAt: now + plan.days * 86400000, paddleTransaction: data.id, paddleSubscription: data.subscription_id || null, paddleCustomer: customerId || null, expiresAt: null });
+user.subscription = Object.assign({}, previous, { status: 'active', plan: plan.id, startedAt: now, renewsAt: now + plan.days * 86400000, paddleTransaction: data.id, paddleSubscription: data.subscription_id || null, paddleCustomer: nestedCustomerId || null, expiresAt: null, lastPaddleEventAt: occurredAt });
 if (customer.email) user.email = customer.email;
 saveJson(SUBS_FILE, subs);
 return { ok: true, activated: true, userId: customer.userId };
 }
 return { ok: true, skipped: 'no-linked-user' };
 }
-if ((type === 'customer.created' || type === 'customer.updated') && custom && custom.user_id) {
-const customer = escrowByCustomer(data.id);
+if (type === 'customer.created' || type === 'customer.updated') {
+const customerId = data.id || nestedCustomerId;
+if (custom && custom.user_id) rememberPaddleCustomer(customerId, custom);
+mirrorCustomer(data, occurredAt);
+if (custom && custom.user_id) {
+const customer = escrowByCustomer(customerId);
 const user = subs.users[custom.user_id];
-if (customer && user && customer.email) { user.email = customer.email; saveJson(SUBS_FILE, subs); }
-return { ok: true, customer: data.id };
+if (customer && user) {
+if (data.email) { user.email = cleanEmail(data.email) || user.email; customer.email = user.email; }
+saveJson(SUBS_FILE, subs);
+}
+}
+return { ok: true, customer: customerId };
 }
 return { ok: true, ignored: type };
 }
@@ -448,7 +589,7 @@ function mePayload(user) {
     paymentLink: String(ops.paymentLink || process.env.KESTREL_PAYMENT_LINK || ''),
     emailProvider: RESEND_KEY ? 'resend' : 'unconfigured',
     user: { id: user.id, name: user.name, email: user.email, country: user.country || '', request: user.request || null },
-    subscription: subView(user), plans: PLAN_LIST
+    subscription: Object.assign(subView(user), { access: accessPayload(user) }), plans: PLAN_LIST
   };
 }
 function readBody(req) {
@@ -1208,7 +1349,12 @@ const server = http.createServer(async (req, res) => {
   const m = url.pathname.match(/^\/img\/player\/(\d+)\.png$/);
   if (m) return servePlayer(req, res, m[1]);
 
-  if (url.pathname === '/api/health') return sendJson(res, 200, { ok: true, app: 'kestrel', port: PORT, live: true, billing: PADDLE_BILLING, paddleEnv: PADDLE_ENV, email: RESEND_KEY ? 'resend' : 'unconfigured', autoRefresh: AUTO_REFRESH });
+  if (url.pathname === '/welcome') {
+res.writeHead(302, { Location: '/?billing=success#/account', 'Cache-Control': 'no-store' });
+res.end();
+return;
+}
+if (url.pathname === '/api/health') return sendJson(res, 200, { ok: true, app: 'kestrel', port: PORT, live: true, billing: PADDLE_BILLING, paddleEnv: PADDLE_ENV, email: RESEND_KEY ? 'resend' : 'unconfigured', autoRefresh: AUTO_REFRESH });
   if (url.pathname === '/api/public-config') return sendJson(res, 200, Object.assign({ ok: true }, publicSettings()));
   if (url.pathname === '/api/data-version') {
     const v = readDataVersion();
@@ -1656,7 +1802,19 @@ return sendJson(res, 500, { ok: false, error: 'Could not apply the notification'
 }
 }
 if (url.pathname === '/api/paddle/config') {
-return sendJson(res, 200, { ok: true, enabled: paddleCheckoutReady(), environment: PADDLE_ENV, test: PADDLE_TEST, plans: PLAN_LIST.map(function (p) { return { plan: p.id, ready: !!paddlePriceId(p.id) }; }) });
+const us = posterCountry(req);
+const user = ensureUser(req, res);
+const cu = String(process.env.PADDLE_CLIENT_TOKEN || '').trim();
+return sendJson(res, 200, {
+ok: true,
+enabled: paddleCheckoutReady(),
+environment: PADDLE_ENV || null,
+test: PADDLE_TEST,
+clientToken: cu,
+country: us.code || null,
+userId: user.id,
+plans: PLAN_LIST.map(function (p) { return { plan: p.id, ready: !!paddlePriceId(p.id), priceId: paddlePriceId(p.id) || null }; })
+});
 }
 if (url.pathname === '/api/paddle/checkout' && req.method === 'POST') {
 if (!paddleCheckoutReady()) return sendJson(res, 503, { ok: false, code: 'PAYMENT_SETUP', error: 'Paddle is not configured yet.' });
@@ -1706,10 +1864,11 @@ return sendJson(res, 502, { ok: false, error: String(e.message || 'Could not ver
 if (url.pathname === '/api/paddle/portal' && req.method === 'POST') {
 if (!PADDLE_KEY) return sendJson(res, 400, { ok: false, error: 'Paddle is not configured' });
 const user = ensureUser(req, res);
-const customerId = user.subscription && user.subscription.paddleCustomer;
+const customerId = (user.subscription && user.subscription.paddleCustomer) || paddleCustomerForUser(user.id);
 if (!customerId) return sendJson(res, 400, { ok: false, error: 'No Paddle customer on this account' });
 try {
-const subscriptionIds = user.subscription.paddleSubscription ? [user.subscription.paddleSubscription] : [];
+const subscriptionIds = paddleSubscriptionsForUser(user.id);
+if (!subscriptionIds.length && user.subscription && user.subscription.paddleSubscription) subscriptionIds.push(user.subscription.paddleSubscription);
 const session = await paddleCall('POST', '/customers/' + encodeURIComponent(customerId) + '/portal-sessions', { subscription_ids: subscriptionIds });
 const overview = session && session.urls && session.urls.general && session.urls.general.overview;
 if (!overview) return sendJson(res, 502, { ok: false, error: 'Paddle did not return a portal link' });

@@ -23,10 +23,10 @@
     var html = '<div class="page-head pricing-head"><div class="shell">' + crumb('Pricing') +
       '<div class="pricing-intro"><div><div class="eyebrow">Membership</div><h1>Choose your edge.</h1></div><p class="lab-lede" id="pricingLede">The public site shows the product. The workbench is private: 15,000+ player profiles, live match models, AI Scout, Intelligence Lab and report tools. Choose a plan, create your account and the full workbench opens immediately. Every plan is free during the test phase.</p></div>' +
       '<div class="trial-status" data-kb-state>Checking your access…</div></div></div>' +
-      '<div class="shell pricing-body"><div class="price-grid">' +
-      '<div class="price-card" data-kb-plan="pro-monthly"><div class="price-top"><span class="eyebrow no-rule">Pro</span><span class="badge">Individual</span></div><div class="price-num">Free</div><p>For scouts, analysts and independent recruitment.</p><ul><li>15,000+ player profiles</li><li>Live centre and post-match layer</li><li>AI Scout and Intelligence Lab</li><li>Unlimited shortlists, reports and exports</li></ul><button class="btn btn-block" data-buy="pro-monthly" data-kb-plan="pro-monthly">Choose Pro</button><span class="price-fine">Free during test · no card</span></div>' +
-      '<div class="price-card featured" data-kb-plan="pro-yearly"><div class="price-flag">Best value</div><div class="price-top"><span class="eyebrow no-rule">Pro annual</span><span class="badge">Season</span></div><div class="price-num">Free</div><p>The full workbench for a season.</p><ul><li>Everything in Pro monthly</li><li>One account for the season</li><li>Priority model updates</li><li>Export-ready scout reports</li></ul><button class="btn btn-brand btn-block" data-buy="pro-yearly" data-kb-plan="pro-yearly">Choose annual</button><span class="price-fine">Free during test · no card</span></div>' +
-      '<div class="price-card" data-kb-plan="club-monthly"><div class="price-top"><span class="eyebrow no-rule">Club</span><span class="badge">Teams</span></div><div class="price-num">Free</div><p>For recruitment rooms, agencies and federations.</p><ul><li>Everything in Pro</li><li>Shared shortlists and reports</li><li>Up to five seats</li><li>Priority data refresh</li></ul><button class="btn btn-block" data-buy="club-monthly" data-kb-plan="club-monthly">Choose Club</button><span class="price-fine">Free during test · no card</span></div>' +
+      '<div class="shell pricing-body"><div class="billing-toggle" role="group" aria-label="Billing period" hidden><button type="button" class="on" data-cycle="month">Monthly</button><button type="button" data-cycle="year">Yearly</button><span class="billing-toggle-hint" id="billingHint">Prices shown in your local currency</span></div><div class="price-grid" id="priceGrid">' +
+      '<div class="price-card" data-kb-plan="pro-monthly"><div class="price-top"><span class="eyebrow no-rule">Pro</span><span class="badge">Individual</span></div><div class="price-num" data-price="pro-monthly">Free</div><p>For scouts, analysts and independent recruitment.</p><ul><li>15,000+ player profiles</li><li>Live centre and post-match layer</li><li>AI Scout and Intelligence Lab</li><li>Unlimited shortlists, reports and exports</li></ul><button class="btn btn-block" data-buy="pro-monthly" data-kb-plan="pro-monthly">Choose Pro</button><span class="price-fine" data-price-fine>Free during test · no card</span></div>' +
+      '<div class="price-card featured" data-kb-plan="pro-yearly"><div class="price-flag">Best value</div><div class="price-top"><span class="eyebrow no-rule">Pro annual</span><span class="badge">Season</span></div><div class="price-num" data-price="pro-yearly" data-plain>Free</div><p>The full workbench for a season.</p><ul><li>Everything in Pro monthly</li><li>One account for the season</li><li>Priority model updates</li><li>Export-ready scout reports</li></ul><button class="btn btn-brand btn-block" data-buy="pro-yearly" data-kb-plan="pro-yearly">Choose annual</button><span class="price-fine" data-price-fine>Free during test · no card</span></div>' +
+      '<div class="price-card" data-kb-plan="club-monthly"><div class="price-top"><span class="eyebrow no-rule">Club</span><span class="badge">Teams</span></div><div class="price-num" data-price="club-monthly">Free</div><p>For recruitment rooms, agencies and federations.</p><ul><li>Everything in Pro</li><li>Shared shortlists and reports</li><li>Up to five seats</li><li>Priority data refresh</li></ul><button class="btn btn-block" data-buy="club-monthly" data-kb-plan="club-monthly">Choose Club</button><span class="price-fine" data-price-fine>Free during test · no card</span></div>' +
       '</div>' +
       '<div class="pricing-note" id="pricingNote"><span>' + U.icon('shield', 16) + ' No card during testing</span><span>' + U.icon('zap', 15) + ' Instant workbench access</span><span>' + U.icon('check', 15) + ' No approval queue</span><span>' + U.icon('lock', 15) + ' Private member workspace</span></div>' +
       '<div class="pricing-member"><span>Already a member?</span> <a href="#/account">Open your account ' + U.icon('external', 12) + '</a><span class="pricing-member-sep">·</span><a href="#/apps">Get the mobile beta</a></div>' +
@@ -43,9 +43,28 @@
     return {
       title: 'Pricing', html: html,
       mount: function () {
-        function bind() {
+          var P0 = KB.paddle;
+    function paddleLive() { return KB.billing === 'paddle' && P0 && typeof P0.init === 'function'; }
+    function paintCycle() {
+      if (!paddleLive() || !P0.ready) return;
+      var grid = U.$('#priceGrid');
+      if (grid) grid.classList.add('cycle-two');
+      var toggle = U.$('.billing-toggle');
+      if (toggle) toggle.hidden = false;
+    }
+function bind() {
 if (KB.paintPricing) KB.paintPricing();
-          U.$$('[data-buy]').forEach(function (b) {
+      if (paddleLive()) { if (P0._boot) P0._boot.then(paintCycle); else paintCycle(); }
+      U.$$('[data-cycle]').forEach(function (t) {
+        if (t._bound) return; t._bound = true;
+        t.addEventListener('click', function () {
+          if (!paddleLive() || !P0.ready) return;
+          P0.setCycle(t.getAttribute('data-cycle'), true);
+          paintCycle();
+          if (!Object.keys(P0.prices || {}).length) P0.loadPrices().catch(function () {});
+        });
+      });
+U.$$('[data-buy]').forEach(function (b) {
             if (b._bound) return; b._bound = true;
             b.addEventListener('click', function () {
               if (!KB.ready) {
@@ -64,7 +83,7 @@ if (KB.paintPricing) KB.paintPricing();
           if (ctx.q.get('billing') === 'success') { U.toast('Payment received — refreshing access'); KB.init(); }
         }
         bind();
-        KB.init().then(function () { bind(); });
+        KB.init().then(function () { bind(); if (paddleLive()) P0.init().then(function () { P0.setCycle(P0.cycle); paintCycle(); }); });
       }
     };
   };

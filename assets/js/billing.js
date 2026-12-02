@@ -67,7 +67,7 @@ U.$$('.price-card[data-kb-plan]').forEach(function (card) {
 var plan = KB.plan(card.getAttribute('data-kb-plan'));
 var amount = card.querySelector('.price-num');
 var fine = card.querySelector('.price-fine');
-if (amount) amount.innerHTML = live ? euro(plan.amount) + '<small>/' + plan.interval + '</small>' : 'Free';
+    if (amount) amount.innerHTML = live && !(paddle && amount.hasAttribute('data-price')) ? euro(plan.amount) + '<small>/' + plan.interval + '</small>' : 'Free';
 if (fine) fine.textContent = live ? (paddle ? 'Secure checkout by Paddle · cancel any time' : 'Secure checkout by Stripe') : 'Free during test · no card';
 });
 var note = U.$('#pricingNote');
@@ -161,6 +161,7 @@ if (q.get('billing') === 'success' && q.get('session_id')) return KB.confirmStri
   };
 
   KB.checkout = function (planId, email) {
+    if (KB.billing === 'paddle' && KB.openPaddleCheckout && KB.paddle && KB.paddle.config && KB.paddle.config.enabled) return KB.openPaddleCheckout(planId, email);
     return fetch(KB.billing === 'paddle' ? '/api/paddle/checkout' : '/api/subscribe', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

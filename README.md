@@ -63,10 +63,22 @@ PADDLE_PRICE_CLUB_MONTHLY=pri_...
 PUBLIC_URL=https://kestrel-football-intelligence.onrender.com
 ```
 
-Set the webhook destination in Paddle to **https://kestrel-football-intelligence.onrender.com/api/paddle/webhook** and subscribe to `transaction.completed`, `transaction.paid` and the `subscription.*` events. The endpoint verifies the raw `Paddle-Signature` before changing any account.
+Set the webhook destination in Paddle to **https://kestrel-football-intelligence.onrender.com/api/paddle/webhook** and subscribe to `transaction.completed`, `transaction.paid`, `subscription.*`, `customer.created` and `customer.updated`. The endpoint verifies the raw `Paddle-Signature` before changing any account.
 
-In Paddle, create the three prices and paste their `pri_...` IDs above. Set **Checkout > Checkout configuration > Default payment link** to `https://kestrel-football-intelligence.onrender.com/?billing=success#/account`, and approve the site domain under **Website approval** for live checkout. The browser is returned to that URL after payment; the webhook activates access even if the return is interrupted.
+In Paddle, create the three prices and paste their `pri_...` IDs above. Set **Checkout > Checkout configuration > Default payment link** to `https://kestrel-football-intelligence.onrender.com/welcome`, and approve the site domain under **Website approval** for live checkout. The browser is returned to that URL after payment; the webhook activates access even if the return is interrupted.
 
+### What the browser and the server each do
+
+- **Browser** (`assets/js/paddle.js`): reads `/api/paddle/config`, loads Paddle.js v2, sets the environment, initialises with the client-side token, and calls `Paddle.PricePreview()` for the three price IDs. Every amount comes straight from Paddle's `formattedTotals`. A Monthly/Yearly toggle swaps the Pro card; the country comes from the visitor's IP (a real two-letter country header is passed as `address.countryCode`, otherwise the field is omitted so Paddle detects it).
+- **Checkout** opens as `Paddle.Checkout.open()` with `displayMode: 'overlay'`, `variant: 'one-page'` and `successUrl` pointing at `/welcome`, which redirects to `/?billing=success#/account`. The same price ID that was displayed is the one sent to checkout.
+- **Server**: `/api/paddle/webhook` verifies the `Paddle-Signature` on the raw body (HMAC-SHA256 over `ts:rawBody`, 300 s tolerance), deduplicates on `event_id`, ignores events older than what it has already applied, and routes typed handlers for `subscription.created/updated/canceled/paused/resumed/past_due`, `customer.created/updated` and `transaction.completed/paid`. Anything else is acknowledged and ignored.
+- **Mirror**: customers and subscriptions are upserted into `.kestrel-data/paddle-mirror.json` (mirrored to Postgres through the existing state writer), keyed on `ctm_` / `sub_` ids with `lastEventAt` ordering.
+- **Access**: `active` and `trialing` grant access; `paused`, `past_due` and `canceled` do not. A scheduled cancel does not revoke access — it only sets `cancelAtPeriodEnd`. `/api/me` returns `subscription.access` (`granted`, `source`, `status`, `plan`, `cancelAtPeriodEnd`, `endsAt`).
+- **Customer portal**: `POST /api/paddle/portal` resolves the Paddle customer from the signed-in session (user → mirror → `ctm_`), never from the request body, and mints a Paddle portal session.
+
+### Environment
+
+`PADDLE_ENV` has no default. If `PADDLE_API_KEY` is set without `PADDLE_ENV=sandbox|production` the server refuses to start rather than guessing, and `PADDLE_CLIENT_TOKEN` must start with `test_` in sandbox and `live_` in production. `.env.example` lists every variable. The API key is only ever read server-side; the client token is public by design.
 ### Create the catalog without clicking through the dashboard
 
 The repository includes `tools/paddle-catalog.mjs`, which creates exactly the Kestrel catalog and prints the Render mapping. It is idempotent: products are reused by name and prices by description, so it is safe to rerun.
@@ -75,11 +87,19 @@ The repository includes `tools/paddle-catalog.mjs`, which creates exactly the Ke
 PADDLE_API_KEY="pdl_sdbx_..." node tools/paddle-catalog.mjs --environment sandbox --out .kestrel-data/paddle-catalog.sandbox.json
 ```
 
-After a successful sandbox purchase, repeat with `--environment live --confirm-live`. The live guard is deliberate: sandbox and live IDs are not interchangeable.
+After a successful sandbox purchase, repeat with `--environment live --confirm-live`.
+Before switching Render to live, run the read-only audit with the live variables loaded:
+
+```bash
+PADDLE_ENV=production PADDLE_API_KEY="pdl_live_..." node tools/paddle-audit.mjs
+```
+
+It checks the environment/key/token prefixes, the exact EUR 19 / EUR 180 / EUR 49 catalog, the active webhook destination and its events, the default payment link, and (live only) the approved checkout domain. It performs no writes and exits non-zero if anything is missing.
+ The live guard is deliberate: sandbox and live IDs are not interchangeable.
 
 The script creates **Kestrel Pro** (€19/month, €180/year) and **Kestrel Club** (€49/month), with a `saas` tax category and no trial. It does not create USD Starter/Pro/Advanced products, a 7-day trial, or UK/Ireland/Australia overrides: those were Paddle's example values, not Kestrel's established offer. Country overrides can be added later without changing these base prices.
 
-When Paddle is configured, the pricing cards switch from "Free" to the euro amounts, checkout opens Paddle's hosted page, and **Manage billing** opens the Paddle customer portal. Without both the API key and webhook secret, Kestrel keeps the free-test fallback so local development and the current public test still work.
+When Paddle is configured, the pricing cards switch from "Free" to the localized Paddle amounts, **Choose a plan** opens the Paddle overlay, and **Manage billing** opens the Paddle customer portal. Without the API key, webhook secret, client token and all three price IDs, Kestrel keeps the free-test fallback so local development and the current public test still work.
 
 The server exposes `/api/me`, `/api/subscribe`, `/api/cancel`, `/api/paddle/checkout`, `/api/paddle/confirm`, `/api/paddle/portal`, `/api/paddle/webhook`, `/api/paddle/config`, `/api/stripe/confirm`, `/api/auth/magic`, `/api/billing/portal` and `/api/health`.
 
