@@ -161,7 +161,6 @@ process.exit(1);
 }
 const ESCROW_FILE = path.join(PRIVATE_DIR, 'escrow.json');
 const PADDLE_PRICE_ENV = { 'pro-monthly': 'PADDLE_PRICE_PRO_MONTHLY', 'pro-yearly': 'PADDLE_PRICE_PRO_YEARLY', 'club-monthly': 'PADDLE_PRICE_CLUB_MONTHLY' };
-const PADDLE_BILLING = PADDLE_READY ? 'paddle' : (process.env.STRIPE_SECRET_KEY ? 'stripe' : 'unconfigured');
 const PADDLE_TEST = PADDLE_ENV !== 'production';
 function paddlePriceId(planId) {
 const raw = String(process.env[PADDLE_PRICE_ENV[planId]] || '').trim();
@@ -176,6 +175,7 @@ return { code: /^[A-Za-z]{2}$/.test(candidate) ? candidate.toUpperCase() : '', s
 function paddleCheckoutReady() {
 return PADDLE_READY && PADDLE_CLIENT_READY && Object.keys(PADDLE_PRICE_ENV).every(function (k) { return !!paddlePriceId(k); });
 }
+const PADDLE_BILLING = paddleCheckoutReady() ? 'paddle' : (process.env.STRIPE_SECRET_KEY ? 'stripe' : 'unconfigured');
 async function startPaddleCheckout(user, plan, email) {
 const priceId = paddlePriceId(plan.id);
 if (!priceId) throw new Error('This plan has no Paddle price configured');
