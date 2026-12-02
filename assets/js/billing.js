@@ -8,6 +8,7 @@
   KB.state = null;
   KB.ready = false;
   KB.demo = false;
+KB.billing = 'unconfigured';
   KB.FALLBACK = [
     { id: 'pro-monthly', name: 'Pro', amount: 19, currency: 'EUR', interval: 'month', days: 30 },
     { id: 'pro-yearly', name: 'Pro', amount: 180, currency: 'EUR', interval: 'year', days: 365 },
@@ -26,6 +27,8 @@
     if (!data || !data.ok) return;
     KB.state = data;
     KB.ready = true;
+KB.billing = data.billing || KB.billing || 'unconfigured';
+if (KB.paintPricing) KB.paintPricing();
     var s = data.subscription || {};
     var req = data.user && data.user.request;
     var pending = !!(req && req.status === 'pending');
@@ -53,7 +56,68 @@
     global.dispatchEvent(new Event('kestrel:access'));
   };
 
-  KB.confirmStripe = function (sessionId) {
+  KB.paintPricing = function () {
+var live = KB.billing === 'paddle' || KB.billing === 'stripe';
+var paddle = KB.billing === 'paddle';
+var lede = U.$('#pricingLede');
+if (lede) lede.textContent = live
+? 'The public site shows the product. The workbench is private: 15,000+ player profiles, live match models, AI Scout, Intelligence Lab and report tools. Choose a plan and unlock the full workbench. Checkout is secure, billed in euros, and you can cancel any time.'
+: 'The public site shows the product. The workbench is private: 15,000+ player profiles, live match models, AI Scout, Intelligence Lab and report tools. Choose a plan, create your account and the full workbench opens immediately. Every plan is free during the test phase.';
+U.$$('.price-card[data-kb-plan]').forEach(function (card) {
+var plan = KB.plan(card.getAttribute('data-kb-plan'));
+var amount = card.querySelector('.price-num');
+var fine = card.querySelector('.price-fine');
+if (amount) amount.innerHTML = live ? euro(plan.amount) + '<small>/' + plan.interval + '</small>' : 'Free';
+if (fine) fine.textContent = live ? (paddle ? 'Secure checkout by Paddle · cancel any time' : 'Secure checkout by Stripe') : 'Free during test · no card';
+});
+var note = U.$('#pricingNote');
+if (note) note.innerHTML = live
+? U.icon('shield', 16) + ' Secure checkout by Paddle' + U.icon('zap', 15) + ' Instant workbench access' + U.icon('check', 15) + ' Cancel any time' + U.icon('lock', 15) + ' Private member workspace'
+: note.innerHTML;
+var faq = U.$$('.pricing-faq details');
+if (faq[0]) { var p = faq[0].querySelector('p'); if (p) p.textContent = live ? 'Your account is created or refreshed and the full workbench opens as soon as Paddle confirms your payment: player database, live centre, AI Scout, Intelligence Lab, shortlists and reports.' : p.textContent; }
+if (faq[1]) { var p2 = faq[1].querySelector('p'); if (p2) p2.textContent = live ? 'Yes. Your plan is billed securely by Paddle, our merchant of record, in euros. Paddle handles card details and tax; Kestrel never sees your card number.' : p2.textContent; }
+if (faq[3]) { var p4 = faq[3].querySelector('p'); if (p4) p4.textContent = live ? 'Cancel from your account in one click or from the Paddle customer portal. Your access stays open until the end of the paid period.' : p4.textContent; }
+};
+
+KB.pollPaddle = function (attempts) {
+var left = typeof attempts === 'number' ? attempts : 4;
+function again() {
+return fetch('/api/paddle/confirm', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) })
+.then(function (r) { return r.json(); })
+.then(function (data) {
+if (data && data.ok) {
+KB.apply(data);
+try { localStorage.removeItem('kestrel_paddle_txn'); } catch (e) {}
+U.toast('Subscription active — welcome to Kestrel');
+if (window.history && history.replaceState) history.replaceState(null, '', location.pathname + '#/account');
+if (window.KAPP && KAPP.render) KAPP.render();
+return data;
+}
+if (left > 0) { left -= 1; setTimeout(again, 3000); return null; }
+U.toast('Payment received. Access opens as soon as Paddle confirms it — refresh in a moment.');
+return null;
+}).catch(function () {
+if (left > 0) { left -= 1; setTimeout(again, 3000); }
+return null;
+});
+}
+return again();
+};
+KB.confirmPaddle = function (transactionId) {
+return fetch('/api/paddle/confirm', {
+method: 'POST', headers: { 'Content-Type': 'application/json' },
+body: JSON.stringify({ transactionId: transactionId || '' })
+}).then(function (r) { return r.json(); }).then(function (data) {
+if (!data.ok) throw new Error(data.error || 'Could not confirm checkout');
+KB.apply(data);
+try { localStorage.removeItem('kestrel_paddle_txn'); } catch (e) {}
+U.toast('Subscription active — welcome to Kestrel');
+if (window.history && history.replaceState) history.replaceState(null, '', location.pathname + '#/account');
+return data;
+}).catch(function (e) { U.toast(e.message, 'error'); return null; });
+};
+KB.confirmStripe = function (sessionId) {
     return fetch('/api/stripe/confirm', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ sessionId: sessionId })
@@ -79,7 +143,17 @@
         KB.billing = data.billing || 'unconfigured';
         KB.apply(data);
         var q = new URLSearchParams(location.search || '');
-        if (q.get('billing') === 'success' && q.get('session_id')) return KB.confirmStripe(q.get('session_id'));
+        if (q.get('billing') === 'success' && KB.billing === 'paddle') {
+if (KB.sub().active) {
+if (window.history && history.replaceState) history.replaceState(null, '', location.pathname + '#/account');
+return data;
+}
+var pendingTxn = '';
+try { pendingTxn = localStorage.getItem('kestrel_paddle_txn') || ''; } catch (e) {}
+KB.pollPaddle(4);
+return data;
+}
+if (q.get('billing') === 'success' && q.get('session_id')) return KB.confirmStripe(q.get('session_id'));
         if (q.get('billing') === 'success' && !q.get('session_id')) U.toast('Payment received — refreshing access');
         return data;
       })
@@ -87,16 +161,22 @@
   };
 
   KB.checkout = function (planId, email) {
-    return fetch('/api/subscribe', {
+    return fetch(KB.billing === 'paddle' ? '/api/paddle/checkout' : '/api/subscribe', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ plan: planId, email: email || '' })
     }).then(function (r) { return r.json(); }).then(function (data) {
       if (!data.ok) {
-        if (data.code === 'PAYMENT_SETUP') { KB.requestAccess(planId, email); return; }
+        if (data.code === 'PAYMENT_SETUP') {
+ if (KB.billing === 'paddle') throw new Error('Paddle checkout is not fully configured. Add all three price IDs in the owner environment.');
+ KB.requestAccess(planId, email); return;
+ }
         throw new Error(data.error || 'Checkout unavailable');
       }
-      if (data.url) { location.href = data.url; return; }
+      if (data.url) {
+if (data.transactionId) { try { localStorage.setItem('kestrel_paddle_txn', data.transactionId); } catch (e) {} }
+location.href = data.url; return;
+}
       KB.demo = true;
       KB.demoCheckout(data.plan, email);
     });
@@ -159,13 +239,13 @@
     var proY = plans.filter(function (p) { return p.id === 'pro-yearly'; })[0];
     var club = plans.filter(function (p) { return p.id === 'club-monthly'; })[0];
     var until = s.endsAt ? new Date(s.endsAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
-    var free = KB.billing !== 'stripe' || KB.demo;
+    var free = KB.billing === 'unconfigured' || KB.demo;
     var status = s.active ? 'You are on ' + (s.plan.indexOf('club') === 0 ? 'Club' : 'Pro') + (s.cancelAtPeriodEnd ? '. Access ends on ' + until + '.' : '.') : (free ? 'Test phase — choose any plan and the full workbench opens immediately. No card is required.' : 'Your membership is not active. Choose a plan to unlock the workbench.');
     var cancelUI = s.active ? (s.cancelAtPeriodEnd ? '<span class="fine">Cancels on ' + until + '</span>' : (free ? '' : '<button class="link-btn" id="kbCancel" type="button">Cancel subscription</button>')) : '';
     U.modal('<div class="modal-head"><div><div class="eyebrow">Kestrel access</div><h2 style="font-size:28px;letter-spacing:-.05em;margin-top:6px">Choose your edge.</h2><p class="sub" style="margin-top:8px">' + status + '</p></div><button class="icon-btn" data-close aria-label="Close">✕</button></div>' +
       '<div class="upgrade-grid"><div class="upgrade-card"><div class="eyebrow">Pro</div><div class="up-price">' + (free ? 'Free' : euro(proM.amount) + '<small>/month</small>') + '</div><p>For independent scouts and analysts.</p><ul><li>Full player database + exports</li><li>Live centre and match models</li><li>AI Scout and Intelligence Lab</li><li>Unlimited shortlists and reports</li></ul><button class="btn btn-brand btn-block" data-buy="' + proM.id + '">Choose Pro</button>' + (proY ? '<button class="link-btn" data-buy="' + proY.id + '">' + (free ? 'or annual access — same free test' : 'or ' + euro(proY.amount) + '/year — save ' + Math.round((1 - proY.amount / (proM.amount * 12)) * 100) + '%') + '</button>' : '') + '</div>' +
       '<div class="upgrade-card featured"><div class="eyebrow">Club</div><div class="up-price">' + (free ? 'Free' : euro(club ? club.amount : 49) + '<small>/month</small>') + '</div><p>For recruitment rooms and agencies.</p><ul><li>Everything in Pro</li><li>Shared shortlists and report workspace</li><li>Priority data refresh</li><li>Up to 5 seats</li></ul><button class="btn btn-block" data-buy="' + (club ? club.id : 'club-monthly') + '">Choose Club</button></div></div>' +
-      '<div class="upgrade-foot"><span>' + U.icon('shield', 14) + (free ? ' Free during the test phase. No card required.' : ' Cancel anytime. Secure hosted checkout.') + '</span><span>' + (free ? 'Free test access' : (KB.billing === 'stripe' ? 'Stripe secure checkout' : (KB.state && KB.state.paymentLink ? 'Secure payment link' : 'Free test access'))) + '</span></div>' +
+      '<div class="upgrade-foot"><span>' + U.icon('shield', 14) + (free ? ' Free during the test phase. No card required.' : ' Cancel anytime. Secure hosted checkout.') + '</span><span>' + (free ? 'Free test access' : (KB.billing === 'stripe' ? 'Stripe secure checkout' : (KB.state && KB.state.paymentLink ? 'Secure payment link' : 'Paddle secure checkout'))) + '</span></div>' +
       (cancelUI ? '<div class="upgrade-cancel">' + cancelUI + '</div>' : ''));
     U.$$('#modal-root [data-close]').forEach(function (b) { b.addEventListener('click', U.closeModal); });
     U.$$('#modal-root [data-buy]').forEach(function (b) { b.addEventListener('click', function () { var id = b.getAttribute('data-buy'); b.disabled = true; b.textContent = 'Opening…'; KB.checkout(id).catch(function (e) { b.disabled = false; b.textContent = 'Try again'; U.toast(e.message, 'error'); }); }); });

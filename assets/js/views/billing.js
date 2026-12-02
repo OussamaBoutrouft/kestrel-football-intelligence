@@ -21,15 +21,15 @@
 
   KV.pricing = function (ctx) {
     var html = '<div class="page-head pricing-head"><div class="shell">' + crumb('Pricing') +
-      '<div class="pricing-intro"><div><div class="eyebrow">Membership</div><h1>Choose your edge.</h1></div><p class="lab-lede">The public site shows the product. The workbench is private: 15,000+ player profiles, live match models, AI Scout, Intelligence Lab and report tools. Choose a plan, create your account and the full workbench opens immediately. Every plan is free during the test phase.</p></div>' +
+      '<div class="pricing-intro"><div><div class="eyebrow">Membership</div><h1>Choose your edge.</h1></div><p class="lab-lede" id="pricingLede">The public site shows the product. The workbench is private: 15,000+ player profiles, live match models, AI Scout, Intelligence Lab and report tools. Choose a plan, create your account and the full workbench opens immediately. Every plan is free during the test phase.</p></div>' +
       '<div class="trial-status" data-kb-state>Checking your access…</div></div></div>' +
       '<div class="shell pricing-body"><div class="price-grid">' +
       '<div class="price-card" data-kb-plan="pro-monthly"><div class="price-top"><span class="eyebrow no-rule">Pro</span><span class="badge">Individual</span></div><div class="price-num">Free</div><p>For scouts, analysts and independent recruitment.</p><ul><li>15,000+ player profiles</li><li>Live centre and post-match layer</li><li>AI Scout and Intelligence Lab</li><li>Unlimited shortlists, reports and exports</li></ul><button class="btn btn-block" data-buy="pro-monthly" data-kb-plan="pro-monthly">Choose Pro</button><span class="price-fine">Free during test · no card</span></div>' +
       '<div class="price-card featured" data-kb-plan="pro-yearly"><div class="price-flag">Best value</div><div class="price-top"><span class="eyebrow no-rule">Pro annual</span><span class="badge">Season</span></div><div class="price-num">Free</div><p>The full workbench for a season.</p><ul><li>Everything in Pro monthly</li><li>One account for the season</li><li>Priority model updates</li><li>Export-ready scout reports</li></ul><button class="btn btn-brand btn-block" data-buy="pro-yearly" data-kb-plan="pro-yearly">Choose annual</button><span class="price-fine">Free during test · no card</span></div>' +
       '<div class="price-card" data-kb-plan="club-monthly"><div class="price-top"><span class="eyebrow no-rule">Club</span><span class="badge">Teams</span></div><div class="price-num">Free</div><p>For recruitment rooms, agencies and federations.</p><ul><li>Everything in Pro</li><li>Shared shortlists and reports</li><li>Up to five seats</li><li>Priority data refresh</li></ul><button class="btn btn-block" data-buy="club-monthly" data-kb-plan="club-monthly">Choose Club</button><span class="price-fine">Free during test · no card</span></div>' +
       '</div>' +
-      '<div class="pricing-note"><span>' + U.icon('shield', 16) + ' No card during testing</span><span>' + U.icon('zap', 15) + ' Instant workbench access</span><span>' + U.icon('check', 15) + ' No approval queue</span><span>' + U.icon('lock', 15) + ' Private member workspace</span></div>' +
-      '<div class="pricing-member"><span>Already a member?</span><a href="#/account">Open your account ' + U.icon('external', 12) + '</a><span class="pricing-member-sep">·</span><a href="#/apps">Get the mobile beta</a></div>' +
+      '<div class="pricing-note" id="pricingNote"><span>' + U.icon('shield', 16) + ' No card during testing</span><span>' + U.icon('zap', 15) + ' Instant workbench access</span><span>' + U.icon('check', 15) + ' No approval queue</span><span>' + U.icon('lock', 15) + ' Private member workspace</span></div>' +
+      '<div class="pricing-member"><span>Already a member?</span> <a href="#/account">Open your account ' + U.icon('external', 12) + '</a><span class="pricing-member-sep">·</span><a href="#/apps">Get the mobile beta</a></div>' +
       '<div class="section"><div class="section-head"><div><div class="eyebrow">Compare</div><h2>What is included.</h2></div><span class="badge">Pro vs Club</span></div>' +
       '<div class="compare-table"><div class="compare-head"><span>Capability</span><span>Pro</span><span>Club</span></div>' + rows().map(function (r) { return '<div class="compare-row"><span>' + r[0] + '</span><b>' + r[1] + '</b><b>' + r[2] + '</b></div>'; }).join('') + '</div></div>' +
       '<div class="section pricing-faq"><div class="section-head"><div><div class="eyebrow">Questions</div><h2>The practical bit.</h2></div></div>' +
@@ -44,6 +44,7 @@
       title: 'Pricing', html: html,
       mount: function () {
         function bind() {
+if (KB.paintPricing) KB.paintPricing();
           U.$$('[data-buy]').forEach(function (b) {
             if (b._bound) return; b._bound = true;
             b.addEventListener('click', function () {

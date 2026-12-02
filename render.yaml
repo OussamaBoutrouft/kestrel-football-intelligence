@@ -26,7 +26,19 @@ services:
         sync: false
       - key: KESTREL_PAYMENT_LINK
         sync: false
-      - key: STRIPE_SECRET_KEY
+      - key: PADDLE_API_KEY
+sync: false
+- key: PADDLE_WEBHOOK_SECRET
+sync: false
+- key: PADDLE_ENV
+value: production
+- key: PADDLE_PRICE_PRO_MONTHLY
+sync: false
+- key: PADDLE_PRICE_PRO_YEARLY
+sync: false
+- key: PADDLE_PRICE_CLUB_MONTHLY
+sync: false
+- key: STRIPE_SECRET_KEY
         sync: false
       - key: STRIPE_WEBHOOK_SECRET
         sync: false

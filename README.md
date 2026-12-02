@@ -41,7 +41,7 @@ The Blueprint defaults to Render's free plan, which sleeps after inactivity; use
 - **Competitions** — league tables, xG context, team pages and squads across 33 competitions, including **Botola Pro (Morocco)**, **Egyptian Premier League**, **Tunisian Ligue 1**, **Algerian Ligue 1**, **Betway Premiership (South Africa)** and the **Libyan Premier League** (curated, limited coverage).
 - **Workbench** — shortlists, saved dossiers, an XI builder, side-by-side comparison and the Scout Copilot.
 - **Reports** — print-ready scouting dossiers with model read, strengths, risks and notes. Use **Print / PDF** to export.
-- **Plans** — Pro €19/month, Pro annual €180/year or Club €49/month. Analysis stays private until a membership is active; there is no free-trial unlock.
+- **Plans** — Pro €19/month, Pro annual €180/year or Club €49/month. With Paddle configured, analysis stays private until a paid membership is active; without payment credentials the free-test fallback applies.
 - **Mobile** — App Store / Google Play private-beta page with 500 seats per platform, live capacity, direct install links when configured, and owner notifications for every request.
 - **Member account** — `#/account` shows plan, renewal, identity, mobile installs, billing portal and a passwordless email sign-in link.
 - **Owner console** — `#/ops` (also `#/admin`) is an unlinked, passphrase-protected surface for beta requests, members, revenue, geography, email delivery and setup. Members never see it.
@@ -51,11 +51,27 @@ Keyboard: **Ctrl/⌘ K** opens player search.
 
 ## Memberships & billing
 
-Kestrel is in its free test phase. The public site and competition pages stay visible; player intelligence, the live centre and every analysis workbench open when `/api/me` returns an active subscription. A visitor chooses a plan, creates an account on that browser, and lands on `#/account` with access already open. No card, email link or owner approval is required. Stripe remains available for a later paid phase.
+Kestrel uses **Paddle Billing** as its paid checkout. Paddle is the merchant of record: it collects card details, handles tax and sends the subscription webhooks. Kestrel only stores the Paddle customer, subscription and transaction identifiers, and never sees card numbers.
 
-The server exposes `/api/me`, `/api/subscribe`, `/api/cancel`, `/api/stripe/confirm`, `/api/auth/magic`, `/api/billing/portal` and `/api/health`.
+```bash
+PADDLE_API_KEY=pdl_live_...
+PADDLE_WEBHOOK_SECRET=pdl_ntfset_...
+PADDLE_ENV=production          # production/live, or sandbox for testing
+PADDLE_PRICE_PRO_MONTHLY=pri_...
+PADDLE_PRICE_PRO_YEARLY=pri_...
+PADDLE_PRICE_CLUB_MONTHLY=pri_...
+PUBLIC_URL=https://kestrel-football-intelligence.onrender.com
+```
 
-### Stripe (recommended)
+Set the webhook destination in Paddle to **https://kestrel-football-intelligence.onrender.com/api/paddle/webhook** and subscribe to `transaction.completed`, `transaction.paid` and the `subscription.*` events. The endpoint verifies the raw `Paddle-Signature` before changing any account.
+
+In Paddle, create the three prices and paste their `pri_...` IDs above. Set **Checkout > Checkout configuration > Default payment link** to `https://kestrel-football-intelligence.onrender.com/?billing=success#/account`, and approve the site domain under **Website approval** for live checkout. The browser is returned to that URL after payment; the webhook activates access even if the return is interrupted.
+
+When Paddle is configured, the pricing cards switch from "Free" to the euro amounts, checkout opens Paddle's hosted page, and **Manage billing** opens the Paddle customer portal. Without both the API key and webhook secret, Kestrel keeps the free-test fallback so local development and the current public test still work.
+
+The server exposes `/api/me`, `/api/subscribe`, `/api/cancel`, `/api/paddle/checkout`, `/api/paddle/confirm`, `/api/paddle/portal`, `/api/paddle/webhook`, `/api/paddle/config`, `/api/stripe/confirm`, `/api/auth/magic`, `/api/billing/portal` and `/api/health`.
+
+### Stripe (legacy fallback)
 
 ```bash
 STRIPE_SECRET_KEY=sk_live_...
@@ -67,9 +83,21 @@ PUBLIC_URL=https://your-domain.example
 
 The checkout session is created server-side and redirects to Stripe. Without configured price IDs the server creates dynamic `price_data` from the plan catalog, so a Stripe secret key is enough to start. `DEMO_PAYMENTS=1` is a local test bypass only; never enable it on a public deployment.
 
-Without Stripe, the plan dialog creates the account and opens the workbench immediately as free test access. The owner console records the plan choice for tracking only; it has no approval, activation or revocation controls.
+Without Paddle or Stripe, the plan dialog creates the account and opens the workbench immediately as free test access. The owner console records the plan choice for tracking only. Once Paddle credentials are present, free auto-activation is disabled; a missing price ID blocks checkout instead of silently granting access.
 
 With `DATABASE_URL` set, subscription state, beta requests, members, analytics, auth tokens and the email outbox are persisted in Postgres; `.kestrel-data` remains a local cache and the fallback when no database is configured. The HTTP-only `kestrel_uid` cookie identifies the browser. Never commit `.kestrel-data`.
+
+### Paddle MCP servers
+
+The project was prepared against the official Paddle documentation and installed the Paddle skills under `.agents/`. To give an MCP-capable editor direct Paddle tools, add these HTTP servers in the editor's MCP settings (not in this repository, because they carry OAuth/API credentials):
+
+| Name | URL | Auth |
+| --- | --- | --- |
+| `paddle-sandbox` | `https://sandbox-mcp.paddle.com/mcp` | API key |
+| `paddle-live` | `https://mcp.paddle.com/mcp` | OAuth |
+| `paddle-docs` | `https://paddlehq.mcp.kapa.ai` | Google or GitHub |
+
+Use `paddle-docs` for API questions, `paddle-sandbox` for catalog and checkout tests, and `paddle-live` only for approved production changes.
 
 ## Private beta, email & owner console
 

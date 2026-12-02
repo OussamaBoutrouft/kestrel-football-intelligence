@@ -142,6 +142,177 @@ const PLANS = {
 };
 const PLAN_LIST = Object.keys(PLANS).map(k => PLANS[k]);
 
+/* ---------- Paddle Billing (merchant of record) ---------- */
+const PADDLE_RAW_ENV = String(process.env.PADDLE_ENVIRONMENT || process.env.PADDLE_ENV || 'sandbox').toLowerCase();
+const PADDLE_ENV = (PADDLE_RAW_ENV === 'production' || PADDLE_RAW_ENV === 'live') ? 'production' : 'sandbox';
+const PADDLE_API = PADDLE_ENV === 'production' ? 'https://api.paddle.com' : 'https://sandbox-api.paddle.com';
+const PADDLE_KEY = process.env.PADDLE_API_KEY || '';
+const PADDLE_SECRET = process.env.PADDLE_WEBHOOK_SECRET || '';
+const PADDLE_READY = !!(PADDLE_KEY && PADDLE_SECRET);
+const ESCROW_FILE = path.join(PRIVATE_DIR, 'escrow.json');
+const PADDLE_PRICE_ENV = { 'pro-monthly': 'PADDLE_PRICE_PRO_MONTHLY', 'pro-yearly': 'PADDLE_PRICE_PRO_YEARLY', 'club-monthly': 'PADDLE_PRICE_CLUB_MONTHLY' };
+const PADDLE_BILLING = PADDLE_READY ? 'paddle' : (process.env.STRIPE_SECRET_KEY ? 'stripe' : 'unconfigured');
+const PADDLE_TEST = PADDLE_ENV !== 'production';
+function paddlePriceId(planId) {
+const raw = String(process.env[PADDLE_PRICE_ENV[planId]] || '').trim();
+return /^pri_[a-z\d]{26}$/.test(raw) ? raw : '';
+}
+function paddleCheckoutReady() {
+return PADDLE_READY && Object.keys(PADDLE_PRICE_ENV).every(function (k) { return !!paddlePriceId(k); });
+}
+async function startPaddleCheckout(user, plan, email) {
+const priceId = paddlePriceId(plan.id);
+if (!priceId) throw new Error('This plan has no Paddle price configured');
+const customData = { user_id: user.id, plan: plan.id };
+const cleanMail = cleanEmail(email) || cleanEmail(user.email);
+if (cleanMail) customData.email = cleanMail;
+if (user.name) customData.name = cleanText(user.name, 80);
+const tx = await paddleCall('POST', '/transactions', {
+items: [{ price_id: priceId, quantity: 1 }],
+collection_mode: 'automatic',
+custom_data: customData
+});
+if (!tx.checkout || !tx.checkout.url) throw new Error('Paddle did not return a checkout link');
+user.paddleCheckout = { transaction: tx.id, plan: plan.id, at: Date.now() };
+saveJson(SUBS_FILE, subs);
+return { ok: true, provider: 'paddle', url: tx.checkout.url, transactionId: tx.id };
+}
+async function paddleCall(method, apiPath, body) {
+const res = await fetch(PADDLE_API + apiPath, {
+method: method,
+headers: { 'Authorization': 'Bearer ' + PADDLE_KEY, 'Content-Type': 'application/json', 'Paddle-Version': '1' },
+body: body === undefined ? undefined : JSON.stringify(body)
+});
+let json = null;
+try { json = await res.json(); } catch (e) {}
+if (!res.ok) {
+const detail = json && json.error ? (json.error.detail || json.error.code || json.error.type) : '';
+const err = new Error(detail || ('Paddle error ' + res.status));
+err.status = res.status;
+throw err;
+}
+return (json && json.data) || {};
+}
+function verifyPaddleSignature(raw, header) {
+if (!header) return false;
+const parts = {};
+String(header).split(';').forEach(function (chunk) {
+const i = chunk.indexOf('=');
+if (i > 0) parts[chunk.slice(0, i).trim()] = chunk.slice(i + 1).trim();
+});
+if (!parts.ts || !parts.h1) return false;
+const age = Math.abs(Date.now() / 1000 - Number(parts.ts));
+if (!isFinite(age) || age > 300) return false;
+const expected = crypto.createHmac('sha256', PADDLE_SECRET).update(parts.ts + ':' + raw).digest('hex');
+const a = Buffer.from(parts.h1, 'utf8');
+const b = Buffer.from(expected, 'utf8');
+return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+function escrowByCustomer(customerId) {
+if (!customerId) return null;
+const escrow = loadJson(ESCROW_FILE, { customers: {} });
+const stored = escrow && escrow.customers && escrow.customers[customerId];
+if (stored) return stored;
+const users = (subs && subs.users) || {};
+const fallbackId = Object.keys(users).filter(function (id) {
+const u = users[id] || {};
+return u.paddleCustomer === customerId || (u.subscription && u.subscription.paddleCustomer === customerId);
+})[0];
+if (!fallbackId) return null;
+const found = users[fallbackId];
+return { userId: fallbackId, email: found.email || '', name: found.name || '', plan: (found.subscription && found.subscription.plan) || '' };
+}
+function rememberPaddleCustomer(customerId, customData) {
+if (!customerId) return null;
+const escrow = loadJson(ESCROW_FILE, { customers: {} });
+if (!escrow) return null;
+if (!escrow.customers) escrow.customers = {};
+const existing = escrow.customers[customerId] || {};
+const plan = customData && PLANS[customData.plan] ? customData.plan : '';
+escrow.customers[customerId] = Object.assign({}, existing, {
+userId: (customData && customData.user_id) || existing.userId || '',
+email: (customData && cleanEmail(customData.email)) || existing.email || '',
+name: (customData && cleanText(customData.name, 80)) || existing.name || '',
+plan: plan || existing.plan || '',
+updatedAt: new Date().toISOString()
+});
+writeLocal(ESCROW_FILE, escrow);
+const linked = escrow.customers[customerId];
+if (linked.userId && subs.users[linked.userId]) {
+subs.users[linked.userId].paddleCustomer = customerId;
+saveJson(SUBS_FILE, subs);
+}
+return linked;
+}
+function applyPaddleSubscription(sub, occurredAt) {
+const customerId = sub && sub.customer_id;
+const customer = customerId ? escrowByCustomer(customerId) : null;
+if (!customer || !customer.userId) return { ok: true, skipped: 'customer-not-linked' };
+const user = subs.users[customer.userId];
+if (!user) return { ok: true, skipped: 'user-missing' };
+const status = String(sub.status || '');
+const active = status === 'active' || status === 'trialing';
+const previous = user.subscription || {};
+const eventAt = Date.parse(occurredAt || '');
+if (previous.lastPaddleEventAt && eventAt && eventAt < Date.parse(previous.lastPaddleEventAt)) return { ok: true, stale: true, userId: customer.userId };
+const items = (sub.items && sub.items[0] && sub.items[0].price && sub.items[0].price.id) || '';
+const mapped = Object.keys(PADDLE_PRICE_ENV).filter(function (k) { return paddlePriceId(k) && paddlePriceId(k) === items; })[0];
+const scheduled = sub.scheduled_change && sub.scheduled_change.action === 'cancel' ? String(sub.scheduled_change.effective_at || '') : '';
+const canceledAt = String(sub.canceled_at || '');
+user.subscription = Object.assign({}, previous, {
+status: status,
+plan: mapped || previous.plan || customer.plan || 'pro-monthly',
+paddleSubscription: sub.id,
+paddleCustomer: customerId,
+startedAt: sub.started_at ? (Date.parse(sub.started_at) || previous.startedAt) : (previous.startedAt || Date.now()),
+renewsAt: sub.next_billed_at ? Date.parse(sub.next_billed_at) : (active ? previous.renewsAt : (Date.parse(canceledAt) || previous.renewsAt)),
+cancelAtPeriodEnd: !!scheduled,
+expiresAt: scheduled || (active ? null : (canceledAt || null)),
+lastPaddleEventAt: occurredAt || new Date().toISOString()
+});
+const customerEmail = cleanEmail(customer.email);
+if (customerEmail) user.email = customerEmail;
+saveJson(SUBS_FILE, subs);
+return { ok: true, status: status, userId: customer.userId };
+}
+function paddleSubscriptionAction(type) {
+const name = String(type || '');
+if (name.indexOf('subscription.') !== 0) return '';
+const action = name.slice('subscription.'.length);
+return ['created', 'updated', 'canceled', 'activated', 'past_due', 'paused', 'resumed', 'trialing'].indexOf(action) > -1 ? action : '';
+}
+function handlePaddleEvent(event) {
+const type = String((event && event.event_type) || '');
+const data = (event && event.data) || {};
+const occurredAt = String((event && event.occurred_at) || '') || new Date().toISOString();
+const custom = data.custom_data || {};
+if (custom && custom.user_id) rememberPaddleCustomer(data.customer_id || (data.customer && data.customer.id), custom);
+const action = paddleSubscriptionAction(type);
+if (action && data.id && String(data.id).indexOf('sub_') === 0) return applyPaddleSubscription(data, occurredAt);
+if (type === 'transaction.completed' || type === 'transaction.paid') {
+rememberPaddleCustomer(data.customer_id || (data.customer && data.customer.id), custom);
+const customerId = data.customer_id || (data.customer && data.customer.id);
+const customer = customerId ? escrowByCustomer(customerId) : null;
+const user = customer && customer.userId ? subs.users[customer.userId] : null;
+const plan = custom && PLANS[custom.plan] ? PLANS[custom.plan] : null;
+if (user && plan && (!user.subscription || user.subscription.status !== 'active')) {
+const now = Date.now();
+user.subscription = Object.assign({}, user.subscription || {}, { status: 'active', plan: plan.id, startedAt: now, renewsAt: now + plan.days * 86400000, paddleTransaction: data.id, paddleSubscription: data.subscription_id || null, paddleCustomer: customerId || null, expiresAt: null });
+if (customer.email) user.email = customer.email;
+saveJson(SUBS_FILE, subs);
+return { ok: true, activated: true, userId: customer.userId };
+}
+return { ok: true, skipped: 'no-linked-user' };
+}
+if ((type === 'customer.created' || type === 'customer.updated') && custom && custom.user_id) {
+const customer = escrowByCustomer(data.id);
+const user = subs.users[custom.user_id];
+if (customer && user && customer.email) { user.email = customer.email; saveJson(SUBS_FILE, subs); }
+return { ok: true, customer: data.id };
+}
+return { ok: true, ignored: type };
+}
+
 /* ---------- data freshness: version manifest + scheduled refresh ---------- */
 const DATA_DIR = path.join(ROOT, 'assets', 'js', 'data');
 const VERSION_FILE = path.join(DATA_DIR, 'version.json');
@@ -232,8 +403,13 @@ function parseCookies(req) {
   });
   return out;
 }
+function appendCookie(res, cookie) {
+ const prev = res.getHeader('Set-Cookie');
+ if (!prev) res.setHeader('Set-Cookie', cookie);
+ else res.setHeader('Set-Cookie', [].concat(prev, cookie));
+}
 function setCookie(res, name, value, maxAge) {
-  res.setHeader('Set-Cookie', name + '=' + encodeURIComponent(value) + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=' + maxAge);
+  appendCookie(res, name + '=' + encodeURIComponent(value) + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=' + maxAge);
 }
 function ensureUser(req, res) {
   const jar = parseCookies(req);
@@ -267,7 +443,7 @@ function subView(user) {
 }
 function mePayload(user) {
   return {
-    ok: true, billing: process.env.STRIPE_SECRET_KEY ? 'stripe' : 'unconfigured',
+    ok: true, billing: PADDLE_BILLING,
     demoPayments: process.env.DEMO_PAYMENTS === '1',
     paymentLink: String(ops.paymentLink || process.env.KESTREL_PAYMENT_LINK || ''),
     emailProvider: RESEND_KEY ? 'resend' : 'unconfigured',
@@ -285,6 +461,19 @@ function readBody(req) {
     req.on('end', () => { try { resolve(body ? JSON.parse(body) : {}); } catch (e) { reject(e); } });
     req.on('error', reject);
   });
+}
+function readRawBody(req) {
+return new Promise((resolve, reject) => {
+const chunks = [];
+let size = 0;
+req.on('data', chunk => {
+size += chunk.length;
+if (size > 1048576) { reject(new Error('payload too large')); req.destroy(); return; }
+chunks.push(chunk);
+});
+req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+req.on('error', reject);
+});
 }
 function sendJson(res, code, value) {
   send(res, code, JSON.stringify(value), { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -324,7 +513,7 @@ function requestIsSecure(req) {
 function setPrivateCookie(req, res, name, value, maxAge, sameSite) {
   const bits = [name + '=' + encodeURIComponent(value), 'Path=/', 'HttpOnly', 'SameSite=' + (sameSite || 'Lax'), 'Max-Age=' + maxAge];
   if (requestIsSecure(req)) bits.push('Secure');
-  res.setHeader('Set-Cookie', bits.join('; '));
+  appendCookie(res, bits.join('; '));
 }
 function visitorId(req, res) {
   const jar = parseCookies(req);
@@ -432,7 +621,9 @@ function publicSettings() {
     storeUrls: s.storeUrls,
     supportEmail: s.supportEmail,
     paymentLink: s.paymentLink,
-    stripeReady: !!process.env.STRIPE_SECRET_KEY
+    billing: PADDLE_BILLING,
+ paddle: { env: PADDLE_ENV, test: PADDLE_TEST, prices: Object.keys(PADDLE_PRICE_ENV).filter(function (k) { return !!paddlePriceId(k); }) },
+ stripeReady: !!process.env.STRIPE_SECRET_KEY
   };
 }
 function emailShell(title, body, ctaLabel, ctaUrl) {
@@ -762,7 +953,7 @@ function adminSummary() {
       outbox: outboxSummary,
       recent: outbox.slice(-20).reverse().map(function (mail) { return { id: mail.id, to: mail.to, subject: mail.subject, kind: mail.kind, status: mail.status, at: mail.at, error: mail.error }; })
     },
-    integrations: { stripe: !!process.env.STRIPE_SECRET_KEY, paymentLink: settings.paymentLink, demoPayments: process.env.DEMO_PAYMENTS === '1' },
+    integrations: { billing: PADDLE_BILLING, paddle: PADDLE_READY, paddleEnv: PADDLE_ENV, paddlePrices: Object.keys(PADDLE_PRICE_ENV).filter(function (k) { return !!paddlePriceId(k); }), stripe: !!process.env.STRIPE_SECRET_KEY, paymentLink: settings.paymentLink, demoPayments: process.env.DEMO_PAYMENTS === '1' },
     storage: { durable: !!db, driver: db ? 'postgres' : 'json', expiresAt: process.env.KESTREL_DB_EXPIRES_AT || null },
     settings: { betaSeats: settings.betaSeats, storeUrls: settings.storeUrls, adminEmail: settings.adminEmail, supportEmail: settings.supportEmail, fromEmail: settings.fromEmail, replyTo: settings.replyTo, paymentLink: settings.paymentLink },
     requests: requests.map(function (r) { return { id: r.id, name: r.name, email: r.email, plan: r.plan, country: r.country, at: r.at, status: r.status || 'new', note: r.note || '' }; })
@@ -798,7 +989,7 @@ function accessRequest(body, req, res) {
   if (!user.email) user.email = email;
   if (name && !user.name) user.name = name;
   if (!user.country) user.country = countryOf(req);
-  const testAccess = !process.env.STRIPE_SECRET_KEY;
+  const testAccess = !process.env.STRIPE_SECRET_KEY && !PADDLE_READY;
   if (testAccess) openTestAccess(user, plan);
   else { user.request = { plan: plan, status: 'pending', at: new Date().toISOString() }; user.requestedPlan = plan; }
   saveJson(SUBS_FILE, subs);
@@ -1017,7 +1208,7 @@ const server = http.createServer(async (req, res) => {
   const m = url.pathname.match(/^\/img\/player\/(\d+)\.png$/);
   if (m) return servePlayer(req, res, m[1]);
 
-  if (url.pathname === '/api/health') return sendJson(res, 200, { ok: true, app: 'kestrel', port: PORT, live: true, billing: process.env.STRIPE_SECRET_KEY ? 'stripe' : 'unconfigured', email: RESEND_KEY ? 'resend' : 'unconfigured', autoRefresh: AUTO_REFRESH });
+  if (url.pathname === '/api/health') return sendJson(res, 200, { ok: true, app: 'kestrel', port: PORT, live: true, billing: PADDLE_BILLING, paddleEnv: PADDLE_ENV, email: RESEND_KEY ? 'resend' : 'unconfigured', autoRefresh: AUTO_REFRESH });
   if (url.pathname === '/api/public-config') return sendJson(res, 200, Object.assign({ ok: true }, publicSettings()));
   if (url.pathname === '/api/data-version') {
     const v = readDataVersion();
@@ -1027,7 +1218,7 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === '/api/live') return liveRoute(req, res, url);
   if (url.pathname === '/api/me') {
     const user = ensureUser(req, res);
-    if (!process.env.STRIPE_SECRET_KEY && user.request && user.request.status === 'pending') {
+    if (!PADDLE_READY && user.request && user.request.status === 'pending') {
       openTestAccess(user, user.request.plan);
       saveJson(SUBS_FILE, subs);
       if (Array.isArray(ops.requests)) {
@@ -1052,7 +1243,11 @@ const server = http.createServer(async (req, res) => {
       const body = await readBody(req);
       const plan = PLANS[body.plan];
       if (!plan) return sendJson(res, 400, { ok: false, error: 'Unknown plan' });
-      if (!process.env.STRIPE_SECRET_KEY) {
+      if (paddleCheckoutReady()) {
+try { return sendJson(res, 200, await startPaddleCheckout(user, plan, body.email)); }
+catch (e) { return sendJson(res, 502, { ok: false, error: String(e.message || 'Checkout unavailable').slice(0, 200) }); }
+}
+if (!process.env.STRIPE_SECRET_KEY) {
         return sendJson(res, 503, {
           ok: false, code: 'PAYMENT_SETUP',
           error: 'Kestrel is in its free test phase. Create your account to open the workbench.'
@@ -1150,7 +1345,18 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === '/api/cancel' && req.method === 'POST') {
     const user = ensureUser(req, res);
     const s = user.subscription || {};
-    if (s.status === 'active') {
+    if (s.status === 'active' && PADDLE_READY && s.paddleSubscription) {
+try {
+await paddleCall('POST', '/subscriptions/' + encodeURIComponent(s.paddleSubscription) + '/cancel', { effective_from: 'next_billing_period' });
+s.cancelAtPeriodEnd = true;
+user.subscription = s;
+saveJson(SUBS_FILE, subs);
+return sendJson(res, 200, mePayload(user));
+} catch (e) {
+return sendJson(res, 502, { ok: false, error: 'Paddle could not cancel this subscription' });
+}
+}
+if (s.status === 'active') {
       if (process.env.STRIPE_SECRET_KEY && s.stripeSubscription) {
         try {
           const form = new URLSearchParams();
@@ -1426,7 +1632,93 @@ const server = http.createServer(async (req, res) => {
   }
 
   try {
-    await serveStatic(req, res, url.pathname);
+    /* ---------- Paddle billing routes ---------- */
+if (url.pathname === '/api/paddle/webhook' && req.method === 'POST') {
+if (!PADDLE_SECRET) return sendJson(res, 503, { ok: false, error: 'Paddle webhook secret is not configured' });
+let raw = '';
+try { raw = await readRawBody(req); } catch (e) { return sendJson(res, 400, { ok: false, error: 'Could not read the notification' }); }
+if (!verifyPaddleSignature(raw, req.headers['paddle-signature'])) return sendJson(res, 401, { ok: false, error: 'Invalid signature' });
+let event = null;
+try { event = JSON.parse(raw); } catch (e) { return sendJson(res, 400, { ok: false, error: 'Invalid JSON' }); }
+const seen = String((event && event.event_id) || '');
+if (!seen) return sendJson(res, 400, { ok: false, error: 'Missing event id' });
+if (!Array.isArray(subs.paddleEvents)) subs.paddleEvents = [];
+if (subs.paddleEvents.indexOf(seen) > -1) return sendJson(res, 200, { ok: true, duplicate: true });
+try {
+const result = await handlePaddleEvent(event);
+subs.paddleEvents.push(seen);
+if (subs.paddleEvents.length > 1000) subs.paddleEvents = subs.paddleEvents.slice(-1000);
+saveJson(SUBS_FILE, subs);
+return sendJson(res, 200, Object.assign({ ok: true, event: event.event_type }, result));
+} catch (e) {
+console.error('Paddle webhook failed (' + (event && event.event_type) + '):', e.message);
+return sendJson(res, 500, { ok: false, error: 'Could not apply the notification' });
+}
+}
+if (url.pathname === '/api/paddle/config') {
+return sendJson(res, 200, { ok: true, enabled: paddleCheckoutReady(), environment: PADDLE_ENV, test: PADDLE_TEST, plans: PLAN_LIST.map(function (p) { return { plan: p.id, ready: !!paddlePriceId(p.id) }; }) });
+}
+if (url.pathname === '/api/paddle/checkout' && req.method === 'POST') {
+if (!paddleCheckoutReady()) return sendJson(res, 503, { ok: false, code: 'PAYMENT_SETUP', error: 'Paddle is not configured yet.' });
+try {
+const user = ensureUser(req, res);
+const body = await readBody(req);
+const plan = PLANS[body.plan];
+if (!plan) return sendJson(res, 400, { ok: false, error: 'Unknown plan' });
+if (subView(user).active) return sendJson(res, 409, { ok: false, error: 'This browser already has an active membership' });
+return sendJson(res, 200, await startPaddleCheckout(user, plan, body.email));
+} catch (e) {
+return sendJson(res, 502, { ok: false, error: String(e.message || 'Checkout unavailable').slice(0, 200) });
+}
+}
+if (url.pathname === '/api/paddle/confirm' && req.method === 'POST') {
+if (!PADDLE_KEY) return sendJson(res, 400, { ok: false, error: 'Paddle is not configured' });
+try {
+const user = ensureUser(req, res);
+const body = await readBody(req);
+const subscriptionId = String(body.subscriptionId || '');
+const transactionId = String(body.transactionId || (user.paddleCheckout && user.paddleCheckout.transaction) || '');
+if (!/^sub_[a-z\d]{26}$/.test(subscriptionId) && !/^txn_[a-z\d]{26}$/.test(transactionId)) return sendJson(res, 400, { ok: false, error: 'Invalid reference' });
+let sub = null;
+if (subscriptionId) {
+sub = await paddleCall('GET', '/subscriptions/' + encodeURIComponent(subscriptionId));
+const owner = escrowByCustomer(sub.customer_id);
+if (!owner || owner.userId !== user.id) return sendJson(res, 403, { ok: false, error: 'This subscription belongs to another account' });
+} else {
+const tx = await paddleCall('GET', '/transactions/' + encodeURIComponent(transactionId));
+if (tx.status !== 'completed' && tx.status !== 'paid') return sendJson(res, 402, { ok: false, error: 'Payment is not complete yet' });
+const txCustom = tx.custom_data || {};
+if (!txCustom.user_id || txCustom.user_id !== user.id) return sendJson(res, 403, { ok: false, error: 'This checkout belongs to another account' });
+const owner = escrowByCustomer(tx.customer_id);
+if (owner && owner.userId && owner.userId !== user.id) return sendJson(res, 403, { ok: false, error: 'This checkout belongs to another account' });
+if (!owner && tx.customer_id) rememberPaddleCustomer(tx.customer_id, Object.assign({ user_id: user.id, email: user.email || '' }, txCustom));
+if (tx.subscription_id) sub = await paddleCall('GET', '/subscriptions/' + encodeURIComponent(tx.subscription_id));
+}
+if (!sub) return sendJson(res, 402, { ok: false, error: 'Payment is still processing' });
+const linked = escrowByCustomer(sub.customer_id);
+if (!linked || linked.userId !== user.id) return sendJson(res, 403, { ok: false, error: 'This subscription is not linked to this account' });
+const applied = applyPaddleSubscription(sub, new Date().toISOString());
+return sendJson(res, 200, Object.assign(mePayload(user), { activated: !!(applied && applied.status), paddle: true }));
+} catch (e) {
+return sendJson(res, 502, { ok: false, error: String(e.message || 'Could not verify the payment').slice(0, 200) });
+}
+}
+if (url.pathname === '/api/paddle/portal' && req.method === 'POST') {
+if (!PADDLE_KEY) return sendJson(res, 400, { ok: false, error: 'Paddle is not configured' });
+const user = ensureUser(req, res);
+const customerId = user.subscription && user.subscription.paddleCustomer;
+if (!customerId) return sendJson(res, 400, { ok: false, error: 'No Paddle customer on this account' });
+try {
+const subscriptionIds = user.subscription.paddleSubscription ? [user.subscription.paddleSubscription] : [];
+const session = await paddleCall('POST', '/customers/' + encodeURIComponent(customerId) + '/portal-sessions', { subscription_ids: subscriptionIds });
+const overview = session && session.urls && session.urls.general && session.urls.general.overview;
+if (!overview) return sendJson(res, 502, { ok: false, error: 'Paddle did not return a portal link' });
+return sendJson(res, 200, { ok: true, url: overview });
+} catch (e) {
+return sendJson(res, 502, { ok: false, error: 'Could not open the Paddle portal' });
+}
+}
+await serveStatic(req, res, url.pathname);
   } catch (e) {
     send(res, 500, 'Server error');
   }
