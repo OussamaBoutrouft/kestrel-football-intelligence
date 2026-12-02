@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Secure checkout — Kestrel</title>
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0a0c05;color:#f4f6ee;font:15px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif}
+.card{width:min(560px,calc(100% - 40px));padding:34px 30px;border:1px solid #2a3020;border-radius:18px;background:#11140c}
+.mark{display:flex;align-items:center;gap:10px;font-weight:800;letter-spacing:.14em;font-size:12px;color:#c9f73c}
+.mark i{display:block;width:10px;height:10px;border-radius:3px;background:#c9f73c}
+h1{font-size:clamp(26px,5vw,38px);line-height:1.05;margin:26px 0 10px;letter-spacing:-.03em}
+p{margin:0 0 18px;color:#a7af9d}
+.status{padding:12px 14px;border:1px solid #2a3020;border-radius:10px;color:#d6dccd;font-size:13px}
+.status[data-error]{border-color:#6b2b2b;color:#ffb4b4}
+a{color:#c9f73c}
+</style></head><body>
+<main class="card">
+<div class="mark"><i></i>KESTREL / SECURE CHECKOUT</div>
+<h1>Finishing your<br>membership.</h1>
+<p>Keep this window open. The Paddle checkout opens in a moment.</p>
+<div class="status" id="status">Opening secure checkout…</div>
+<noscript><p><a href="/#/pricing">Return to plans</a></p></noscript>
+</main>
+<script src="https://cdn.paddle.com/paddle/v2/paddle.js"></script>
+<script>
+(function(){
+var txn=new URLSearchParams(location.search).get("_ptxn");
+var status=document.getElementById("status");
+var done="/?billing=success#/account";
+function fail(m){status.setAttribute("data-error","1");status.textContent=m;}
+if(!txn){fail("This checkout link is incomplete. Return to plans.");return;}
+fetch("/api/paddle/config",{cache:"no-store"}).then(function(r){return r.json();}).then(function(cfg){
+if(!cfg||!cfg.enabled||!cfg.clientToken||!cfg.environment) throw new Error("Payment setup is not complete.");
+Paddle.Environment.set(cfg.environment);
+Paddle.Initialize({token:cfg.clientToken,eventCallback:function(e){
+if(e&&e.name==="checkout.completed"){status.textContent="Payment received. Opening your account…";fetch("/api/paddle/confirm",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({transactionId:txn})}).then(function(){location.replace(done);},function(){location.replace(done);});}
+if(e&&e.name==="checkout.error"){fail((e.detail&&e.detail.detail)||"Checkout could not be opened.");}
+}});
+Paddle.Checkout.open({transactionId:txn,settings:{displayMode:"overlay",variant:"one-page",successUrl:location.origin+done}});
+}).catch(function(e){fail(e.message||"Checkout could not be opened.");});
+})();
+</script></body></html>

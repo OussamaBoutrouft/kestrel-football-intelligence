@@ -1350,6 +1350,7 @@ const server = http.createServer(async (req, res) => {
   if (m) return servePlayer(req, res, m[1]);
 
   if (url.pathname === '/welcome') {
+if (url.searchParams.get('_ptxn')) return serveStatic(req, res, '/welcome.html');
 res.writeHead(302, { Location: '/?billing=success#/account', 'Cache-Control': 'no-store' });
 res.end();
 return;
