@@ -33,7 +33,7 @@ services:
       - key: PADDLE_CLIENT_TOKEN
         sync: false
       - key: PADDLE_ENV
-        value: production
+        value: sandbox
       - key: PADDLE_PRICE_PRO_MONTHLY
         sync: false
       - key: PADDLE_PRICE_PRO_YEARLY

@@ -56,7 +56,8 @@ Kestrel uses **Paddle Billing** as its paid checkout. Paddle is the merchant of 
 ```bash
 PADDLE_API_KEY=pdl_live_...
 PADDLE_WEBHOOK_SECRET=pdl_ntfset_...
-PADDLE_ENV=production          # production/live, or sandbox for testing
+PADDLE_CLIENT_TOKEN=live_... # test_... in sandbox
+PADDLE_ENV=production # production (or live), or sandbox for testing
 PADDLE_PRICE_PRO_MONTHLY=pri_...
 PADDLE_PRICE_PRO_YEARLY=pri_...
 PADDLE_PRICE_CLUB_MONTHLY=pri_...
@@ -78,7 +79,7 @@ In Paddle, create the three prices and paste their `pri_...` IDs above. Set **Ch
 
 ### Environment
 
-`PADDLE_ENV` has no default. If `PADDLE_API_KEY` is set without `PADDLE_ENV=sandbox|production` the server refuses to start rather than guessing, and `PADDLE_CLIENT_TOKEN` must start with `test_` in sandbox and `live_` in production. `.env.example` lists every variable. The API key is only ever read server-side; the client token is public by design.
+`PADDLE_ENV` has no default. If any Paddle credential is set without `PADDLE_ENV=sandbox|production` the server refuses to start rather than guessing, and `PADDLE_CLIENT_TOKEN` must start with `test_` in sandbox and `live_` in production. `.env.example` lists every variable. The API key is only ever read server-side; the client token is public by design.
 ### Create the catalog without clicking through the dashboard
 
 The repository includes `tools/paddle-catalog.mjs`, which creates exactly the Kestrel catalog and prints the Render mapping. It is idempotent: products are reused by name and prices by description, so it is safe to rerun.
