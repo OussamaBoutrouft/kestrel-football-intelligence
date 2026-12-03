@@ -41,9 +41,11 @@ The Blueprint defaults to Render's free plan, which sleeps after inactivity; use
 - **Competitions** — league tables, xG context, team pages and squads across 33 competitions, including **Botola Pro (Morocco)**, **Egyptian Premier League**, **Tunisian Ligue 1**, **Algerian Ligue 1**, **Betway Premiership (South Africa)** and the **Libyan Premier League** (curated, limited coverage).
 - **Workbench** — shortlists, saved dossiers, an XI builder, side-by-side comparison and the Scout Copilot.
 - **Reports** — print-ready scouting dossiers with model read, strengths, risks and notes. Use **Print / PDF** to export.
-- **Plans** — Pro €19/month, Pro annual €180/year or Club €49/month. With Paddle configured, analysis stays private until a paid membership is active; without payment credentials the free-test fallback applies.
+- **Plans** — Pro €19/month, Pro annual €180/year or Club €49/month. With Paddle configured, analysis stays private until a paid membership is active; without payment credentials the free-test fallback applies. A **Federation** tier is quoted per organisation from €249/month; it does not change the Pro or Club prices.
 - **Mobile** — App Store / Google Play private-beta page with 500 seats per platform, live capacity, direct install links when configured, and owner notifications for every request.
-- **Member account** — `#/account` shows plan, renewal, identity, mobile installs, billing portal and a passwordless email sign-in link.
+- **Competition workspace** — `#/competitions/new` lets Club and Founder members create and remove up to 24 private competitions with country, season, format, team count and notes. Pro members see a Club upgrade path instead.
+- **Founder access** — `#/account` includes a private founder unlock. A valid `KESTREL_OWNER_CODE` grants a lifetime free account with every Club capability, including competition creation, and cannot be cancelled. The code is compared server-side and is never sent to the browser.
+- **Member account** — `#/account` shows plan, renewal, identity, mobile installs, billing portal and a passwordless email sign-in link. New signup and checkout ask only for a name and email.
 - **Owner console** — `#/ops` (also `#/admin`) is an unlinked, passphrase-protected surface for beta requests, members, revenue, geography, email delivery and setup. Members never see it.
 - **Light & dark** — instant theme switch in the top bar, remembered per browser.
 
@@ -80,6 +82,8 @@ In Paddle, create the three prices and paste their `pri_...` IDs above. Set **Ch
 ### Environment
 
 `PADDLE_ENV` has no default. If any Paddle credential is set without `PADDLE_ENV=sandbox|production` the server refuses to start rather than guessing, and `PADDLE_CLIENT_TOKEN` must start with `test_` in sandbox and `live_` in production. `.env.example` lists every variable. The API key is only ever read server-side; the client token is public by design.
+
+Set `KESTREL_OWNER_CODE` to a strong private value and `KESTREL_OWNER_EMAIL` to the owner address. Both are server-only: the browser can submit a code to `/api/founder`, but the expected value never leaves the process. The local `.env` is gitignored; on Render use the service environment variables instead.
 ### Create the catalog without clicking through the dashboard
 
 The repository includes `tools/paddle-catalog.mjs`, which creates exactly the Kestrel catalog and prints the Render mapping. It is idempotent: products are reused by name and prices by description, so it is safe to rerun.

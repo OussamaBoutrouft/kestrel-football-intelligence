@@ -20,6 +20,10 @@ services:
         sync: false
       - key: KESTREL_SUPPORT_EMAIL
         sync: false
+      - key: KESTREL_OWNER_CODE
+        sync: false
+      - key: KESTREL_OWNER_EMAIL
+        sync: false
       - key: KESTREL_FROM_EMAIL
         sync: false
       - key: RESEND_API_KEY

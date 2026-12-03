@@ -10,6 +10,7 @@
   var ROUTES = [
     { re: /^\/?$/, key: 'home' },
     { re: /^\/competitions$/, key: 'competitions' },
+    { re: /^\/competitions\/new$/, key: 'competitionsNew' },
     { re: /^\/league\/(\d+)$/, key: 'league' },
     { re: /^\/team\/(\d+)$/, key: 'team' },
     { re: /^\/fixtures$/, key: 'fixtures' },
@@ -34,14 +35,14 @@
   ];
 
   var NAV_MAP = {
-    home: 'home', competitions: 'competitions', league: 'competitions', team: 'competitions',
+    home: 'home', competitions: 'competitions', competitionsNew: 'competitions', league: 'competitions', team: 'competitions',
     fixtures: 'competitions', players: 'players', player: 'players', compare: 'players',
     discover: 'discover', predictions: 'predictions', live: 'live',
     analytics: 'analytics', ai: 'ai', account: 'account'
   };
 
   var TITLES = {
-    home: 'Football Intelligence', competitions: 'Competitions', league: 'Competition',
+    home: 'Football Intelligence', competitions: 'Competitions', competitionsNew: 'Competition workspace', league: 'Competition',
     team: 'Club', fixtures: 'Fixtures', players: 'Player Database', player: 'Player Profile',
     compare: 'Comparison', discover: 'Discovery Lab', predictions: 'Match Predictions',
     trends: 'Match Trends', shortlist: 'Shortlists', reports: 'Scout Reports',

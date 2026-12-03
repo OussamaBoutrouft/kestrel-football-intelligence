@@ -86,9 +86,15 @@ if (P.config && P.config.clientToken && P.config.environment) {
 var suffix = cycleSuffix(el, id);
 el.innerHTML = (P.loading ? '…' : '—') + (suffix ? '<small>' + suffix + '</small>' : '');
 } else {
-el.textContent = 'Free';
-var fine0 = el.parentNode && el.parentNode.querySelector('[data-price-fine]');
-if (fine0) fine0.textContent = 'Free during test · no card';
+var fb = (KB.FALLBACK || []).filter(function (p) { return p.id === id; })[0];
+var suffixF = cycleSuffix(el, id);
+if (fb) {
+el.innerHTML = '€' + fb.amount + (suffixF ? '<small>' + suffixF + '</small>' : '');
+var fine1 = el.parentNode && el.parentNode.querySelector('[data-price-fine]');
+if (fine1) fine1.textContent = '€' + fb.amount + '/' + fb.interval + ' · free during test · no card';
+} else {
+el.textContent = '—';
+}
 }
 return;
 }

@@ -11,6 +11,20 @@ const crypto = require('crypto');
 const { spawn } = require('child_process');
 
 const ROOT = __dirname;
+/* Local .env support: production continues to use the host environment. */
+try {
+const envFile = path.join(ROOT, '.env');
+if (fs.existsSync(envFile)) fs.readFileSync(envFile, 'utf8').split(/\r?\n/).forEach(function (line) {
+line = line.trim();
+if (!line || line.charAt(0) === '#') return;
+const i = line.indexOf('=');
+if (i < 1) return;
+const key = line.slice(0, i).trim();
+let value = line.slice(i + 1).trim();
+if ((value.charAt(0) === '"' && value.charAt(value.length - 1) === '"') || (value.charAt(0) === "'" && value.charAt(value.length - 1) === "'")) value = value.slice(1, -1);
+if (key && process.env[key] === undefined) process.env[key] = value;
+});
+} catch (e) {}
 const PORT = Number(process.env.PORT || 8086);
 const PLAYER_DIR = path.join(ROOT, 'assets', 'img', 'players');
 const FOTMOB = 'https://images.fotmob.com/image_resources/playerimages/';
@@ -22,6 +36,7 @@ const OPS_FILE = path.join(PRIVATE_DIR, 'ops.json');
 const OUTBOX_FILE = path.join(PRIVATE_DIR, 'outbox.json');
 const ANALYTICS_FILE = path.join(PRIVATE_DIR, 'analytics.json');
 const AUTH_FILE = path.join(PRIVATE_DIR, 'auth-tokens.json');
+const COMP_FILE = path.join(PRIVATE_DIR, 'competitions.json');
 const LIVE_TTL = 15000;
 fs.mkdirSync(PRIVATE_DIR, { recursive: true });
 
@@ -83,7 +98,7 @@ function writeLocal(file, value) {
 }
 let db = null;
 const dbWrites = {};
-const DB_KEYS = new Map([[SUBS_FILE, 'subscriptions'], [WAIT_FILE, 'waitlist'], [OPS_FILE, 'ops'], [OUTBOX_FILE, 'outbox'], [ANALYTICS_FILE, 'analytics'], [AUTH_FILE, 'auth']]);
+const DB_KEYS = new Map([[SUBS_FILE, 'subscriptions'], [WAIT_FILE, 'waitlist'], [OPS_FILE, 'ops'], [OUTBOX_FILE, 'outbox'], [ANALYTICS_FILE, 'analytics'], [AUTH_FILE, 'auth'], [COMP_FILE, 'competitions']]);
 function saveJson(file, value) {
   writeLocal(file, value);
   const key = DB_KEYS.get(file);
@@ -128,8 +143,12 @@ let analytics = loadJson(ANALYTICS_FILE, { days: {} });
 if (!analytics || typeof analytics !== 'object' || !analytics.days) analytics = { days: {} };
 let authTokens = loadJson(AUTH_FILE, []);
 if (!Array.isArray(authTokens)) authTokens = [];
+let competitions = loadJson(COMP_FILE, { rows: [] });
+if (!competitions || !Array.isArray(competitions.rows)) competitions = { rows: [] };
 
 const OPS_PASSWORD = process.env.KESTREL_ADMIN_PASSWORD || 'kestrel-ops-2026';
+const OWNER_CODE = String(process.env.KESTREL_OWNER_CODE || '').trim();
+const OWNER_EMAIL = cleanEmail(process.env.KESTREL_OWNER_EMAIL || '');
 const OPS_COOKIE = 'kestrel_ops';
 const RESEND_KEY = process.env.RESEND_API_KEY || '';
 const PUBLIC_BASE = (process.env.PUBLIC_URL || '').replace(/\/$/, '');
@@ -141,6 +160,7 @@ const PLANS = {
   'club-monthly': { id: 'club-monthly', name: 'Club', amount: 49, currency: 'EUR', interval: 'month', days: 30, label: 'Club monthly' }
 };
 const PLAN_LIST = Object.keys(PLANS).map(k => PLANS[k]);
+const FOUNDER_PLAN = { id: 'founder', name: 'Founder', amount: 0, currency: 'EUR', interval: 'lifetime', days: 36500, label: 'Founder lifetime' };
 
 /* ---------- Paddle Billing (merchant of record) ---------- */
 const PADDLE_RAW_ENV = String(process.env.PADDLE_ENVIRONMENT || process.env.PADDLE_ENV || '').trim().toLowerCase();
@@ -587,10 +607,23 @@ function mePayload(user) {
     ok: true, billing: PADDLE_BILLING,
     demoPayments: process.env.DEMO_PAYMENTS === '1',
     paymentLink: String(ops.paymentLink || process.env.KESTREL_PAYMENT_LINK || ''),
-    emailProvider: RESEND_KEY ? 'resend' : 'unconfigured',
+    founderConfigured: !!OWNER_CODE,
+ emailProvider: RESEND_KEY ? 'resend' : 'unconfigured',
     user: { id: user.id, name: user.name, email: user.email, country: user.country || '', request: user.request || null },
-    subscription: Object.assign(subView(user), { access: accessPayload(user) }), plans: PLAN_LIST
+    founderPlan: FOUNDER_PLAN,
+ canCreateCompetitions: canCreateCompetitions(user),
+ competitions: competitionRows(user),
+ subscription: Object.assign(subView(user), { access: accessPayload(user) }), plans: PLAN_LIST
   };
+}
+function canCreateCompetitions(user) {
+ const view = subView(user);
+ return view.active && (view.plan === 'founder' || String(view.plan).indexOf('club') === 0);
+}
+function competitionRows(user) {
+ return competitions.rows.filter(function (c) { return c.ownerId === user.id; }).sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); }).map(function (c) {
+ return { id: c.id, name: c.name, country: c.country || '', season: c.season || '', format: c.format || 'league', teams: Number(c.teams) || 0, notes: c.notes || '', status: c.status || 'draft', createdAt: c.createdAt };
+ });
 }
 function readBody(req) {
   return new Promise((resolve, reject) => {
@@ -956,6 +989,7 @@ function touchUser(user, req) {
 const adminAttempts = new Map();
 const waitAttempts = new Map();
 const magicAttempts = new Map();
+const founderAttempts = new Map();
 function rateLimit(map, key, max, windowMs) {
   const now = Date.now();
   const previous = (map.get(key) || []).filter(function (t) { return now - t < windowMs; });
@@ -996,6 +1030,7 @@ function requireAdmin(req, res) {
   return false;
 }
 function planMonthly(planId) {
+  if (planId === 'founder') return 0;
   const plan = PLANS[planId];
   if (!plan) return 0;
   return plan.interval === 'year' ? Math.round(plan.amount / 12) : plan.amount;
@@ -1110,6 +1145,32 @@ function openTestAccess(user, planId) {
   user.request = { plan: plan.id, status: 'activated', at: new Date().toISOString() };
   user.requestedPlan = plan.id;
   return user;
+}
+function ownerCodeMatches(value) {
+ if (!OWNER_CODE) return false;
+ const a = Buffer.from(String(value || '').trim());
+ const b = Buffer.from(OWNER_CODE);
+ return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+function grantFounder(user, body) {
+ if (!OWNER_CODE) throw new Error('Founder access is not configured');
+ if (!ownerCodeMatches(body.code)) throw new Error('Incorrect founder code');
+ const view = subView(user);
+ if (view.active && view.plan !== 'founder') throw new Error('This browser already has an active paid membership. Open the founder account in a fresh browser.');
+ const email = cleanEmail(body.email) || cleanEmail(user.email) || OWNER_EMAIL;
+ if (email) {
+ const existing = findUserByEmail(email);
+ if (existing && existing.id !== user.id) throw new Error('This email is already linked to another Kestrel account');
+ user.email = email;
+ }
+ const name = cleanText(body.name, 80);
+ if (name) user.name = name;
+ if (!user.name && email === OWNER_EMAIL) user.name = 'Founder';
+ const now = Date.now();
+ user.subscription = { status: 'active', plan: 'founder', startedAt: now, renewsAt: now + FOUNDER_PLAN.days * 86400000, lifetime: true, grantedBy: 'founder', cancelAtPeriodEnd: false };
+ user.request = { plan: 'founder', status: 'activated', at: new Date().toISOString() };
+ user.requestedPlan = 'founder';
+ return user;
 }
 function accessRequest(body, req, res) {
   const email = cleanEmail(body.email);
@@ -1492,7 +1553,8 @@ if (!process.env.STRIPE_SECRET_KEY) {
   if (url.pathname === '/api/cancel' && req.method === 'POST') {
     const user = ensureUser(req, res);
     const s = user.subscription || {};
-    if (s.status === 'active' && PADDLE_READY && s.paddleSubscription) {
+    if (s.plan === 'founder') return sendJson(res, 400, { ok: false, error: 'Founder access is lifetime and does not need to be cancelled.' });
+ if (s.status === 'active' && PADDLE_READY && s.paddleSubscription) {
 try {
 await paddleCall('POST', '/subscriptions/' + encodeURIComponent(s.paddleSubscription) + '/cancel', { effective_from: 'next_billing_period' });
 s.cancelAtPeriodEnd = true;
@@ -1585,7 +1647,60 @@ if (s.status === 'active') {
       return sendJson(res, 400, { ok: false, error: 'Could not save your request' });
     }
   }
-  if (url.pathname === '/api/access-request' && req.method === 'POST') {
+  if (url.pathname === '/api/founder' && req.method === 'POST') {
+try {
+if (rateLimit(founderAttempts, 'founder:' + requestIp(req), 5, 3600000)) return sendJson(res, 429, { ok: false, error: 'Too many attempts. Try again later.' });
+const user = ensureUser(req, res);
+const body = await readBody(req);
+grantFounder(user, body);
+saveJson(SUBS_FILE, subs);
+return sendJson(res, 200, Object.assign(mePayload(user), { activated: true, founder: true }));
+} catch (e) {
+return sendJson(res, 400, { ok: false, error: e.message || 'Could not unlock founder access' });
+}
+}
+if (url.pathname === '/api/competitions' && req.method === 'GET') {
+try {
+const user = ensureUser(req, res);
+return sendJson(res, 200, { ok: true, canCreate: canCreateCompetitions(user), plan: subView(user).plan, competitions: competitionRows(user) });
+} catch (e) {
+return sendJson(res, 400, { ok: false, error: 'Could not load competitions' });
+}
+}
+if (url.pathname === '/api/competitions' && req.method === 'POST') {
+try {
+const user = ensureUser(req, res);
+if (!canCreateCompetitions(user)) return sendJson(res, 402, { ok: false, upgrade: true, error: 'Competition creation is included with Club and Founder access.' });
+const body = await readBody(req);
+const name = cleanText(body.name, 80);
+if (!name) return sendJson(res, 400, { ok: false, error: 'Give your competition a name' });
+const existing = competitions.rows.filter(function (c) { return c.ownerId === user.id; });
+if (existing.length >= 24) return sendJson(res, 400, { ok: false, error: 'You have reached the 24-competition limit' });
+const format = ['league', 'knockout', 'group-knockout'].indexOf(String(body.format || '')) > -1 ? String(body.format) : 'league';
+const teams = Math.max(2, Math.min(64, Math.round(Number(body.teams) || 0)));
+const row = { id: crypto.randomUUID(), ownerId: user.id, name: name, country: cleanText(body.country, 80), season: cleanText(body.season, 40), format: format, teams: teams, notes: cleanText(body.notes, 280), status: 'draft', createdAt: Date.now(), updatedAt: Date.now() };
+competitions.rows.push(row);
+saveJson(COMP_FILE, competitions);
+return sendJson(res, 200, { ok: true, competition: competitionRows(user).filter(function (c) { return c.id === row.id; })[0], competitions: competitionRows(user) });
+} catch (e) {
+return sendJson(res, 400, { ok: false, error: 'Could not create the competition' });
+}
+}
+if (/^\/api\/competitions\/[a-f0-9-]{36}$/.test(url.pathname) && req.method === 'DELETE') {
+try {
+const user = ensureUser(req, res);
+if (!canCreateCompetitions(user)) return sendJson(res, 402, { ok: false, upgrade: true, error: 'Competition access required' });
+const id = url.pathname.split('/').pop();
+const before = competitions.rows.length;
+competitions.rows = competitions.rows.filter(function (c) { return !(c.id === id && c.ownerId === user.id); });
+if (competitions.rows.length === before) return sendJson(res, 404, { ok: false, error: 'Competition not found' });
+saveJson(COMP_FILE, competitions);
+return sendJson(res, 200, { ok: true, competitions: competitionRows(user) });
+} catch (e) {
+return sendJson(res, 400, { ok: false, error: 'Could not delete the competition' });
+}
+}
+if (url.pathname === '/api/access-request' && req.method === 'POST') {
     try {
       if (rateLimit(waitAttempts, 'access:' + requestIp(req), 8, 3600000)) return sendJson(res, 429, { ok: false, error: 'Too many attempts. Try again later.' });
       const body = await readBody(req);
@@ -1825,6 +1940,8 @@ const body = await readBody(req);
 const plan = PLANS[body.plan];
 if (!plan) return sendJson(res, 400, { ok: false, error: 'Unknown plan' });
 if (subView(user).active) return sendJson(res, 409, { ok: false, error: 'This browser already has an active membership' });
+if (body.name) user.name = cleanText(body.name, 80);
+saveJson(SUBS_FILE, subs);
 return sendJson(res, 200, await startPaddleCheckout(user, plan, body.email));
 } catch (e) {
 return sendJson(res, 502, { ok: false, error: String(e.message || 'Checkout unavailable').slice(0, 200) });

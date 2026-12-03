@@ -67,8 +67,8 @@ U.$$('.price-card[data-kb-plan]').forEach(function (card) {
 var plan = KB.plan(card.getAttribute('data-kb-plan'));
 var amount = card.querySelector('.price-num');
 var fine = card.querySelector('.price-fine');
-    if (amount) amount.innerHTML = live && !(paddle && amount.hasAttribute('data-price')) ? euro(plan.amount) + '<small>/' + plan.interval + '</small>' : 'Free';
-if (fine) fine.textContent = live ? (paddle ? 'Secure checkout by Paddle · cancel any time' : 'Secure checkout by Stripe') : 'Free during test · no card';
+    if (amount) amount.innerHTML = euro(plan.amount) + '<small>/' + plan.interval + '</small>';
+if (fine) fine.textContent = live ? (paddle ? 'Secure checkout by Paddle · cancel any time' : 'Secure checkout by Stripe') : euro(plan.amount) + '/' + plan.interval + ' · free during test · no card';
 });
 var note = U.$('#pricingNote');
 if (note) note.innerHTML = live
@@ -160,17 +160,17 @@ if (q.get('billing') === 'success' && q.get('session_id')) return KB.confirmStri
       .catch(function () { KB.ready = false; return null; });
   };
 
-  KB.checkout = function (planId, email) {
+  KB.checkout = function (planId, email, name) {
     if (KB.billing === 'paddle' && KB.openPaddleCheckout && KB.paddle && KB.paddle.config && KB.paddle.config.enabled) return KB.openPaddleCheckout(planId, email);
     return fetch(KB.billing === 'paddle' ? '/api/paddle/checkout' : '/api/subscribe', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ plan: planId, email: email || '' })
+      body: JSON.stringify({ plan: planId, email: email || '', name: name || '' })
     }).then(function (r) { return r.json(); }).then(function (data) {
       if (!data.ok) {
         if (data.code === 'PAYMENT_SETUP') {
  if (KB.billing === 'paddle') throw new Error('Paddle checkout is not fully configured. Add all three price IDs in the owner environment.');
- KB.requestAccess(planId, email); return;
+ KB.requestAccess(planId, email, name); return;
  }
         throw new Error(data.error || 'Checkout unavailable');
       }
@@ -183,13 +183,13 @@ location.href = data.url; return;
     });
   };
 
-  KB.requestAccess = function (planId, email) {
+  KB.requestAccess = function (planId, email, name) {
     var plans = (KB.state && KB.state.plans) || KB.FALLBACK;
     var plan = plans.filter(function (p) { return p.id === planId; })[0] || plans[0];
     U.modal('<div class="modal-head"><div><div class="eyebrow">Member account</div><h2 style="font-size:28px;letter-spacing:-.05em;margin-top:6px">Create your account.</h2><p class="sub" style="margin-top:8px">The test phase is free: no card, no approval, no email link. Create your account on this browser and the full workbench opens immediately.</p></div><button class="icon-btn" data-close aria-label="Close">✕</button></div>' +
-      '<div class="field"><label for="reqName">Name</label><input id="reqName" type="text" placeholder="Your name" autocomplete="name"></div>' +
+      '<div class="field"><label for="reqName">Name</label><input id="reqName" type="text" placeholder="Your name" autocomplete="name" value="' + U.esc(name || '') + '"></div>' +
       '<div class="field"><label for="reqEmail">Email</label><input id="reqEmail" type="email" placeholder="you@club.com" value="' + U.esc(email || '') + '" autocomplete="email"></div>' +
-      '<div class="checkout-summary"><div><span>Plan</span><b>' + U.esc(plan.label) + '</b></div><div><span>Phase</span><b>Free test</b></div><div><span>Today</span><b>€0</b></div></div>' +
+      '<div class="checkout-summary"><div><span>Plan</span><b>' + U.esc(plan.label) + '</b></div><div><span>Price</span><b>' + euro(plan.amount) + '/' + plan.interval + '</b></div><div><span>Phase</span><b>Free test</b></div><div><span>Today</span><b>€0</b></div></div>' +
       '<div class="modal-actions"><button class="btn btn-brand" id="reqSend">Create my account</button><button class="btn" data-close>Not now</button></div>' +
       '<p class="fine">No payment is collected during the test phase. Your account stays signed in on this browser.</p>');
     U.$$('#modal-root [data-close]').forEach(function (b) { b.addEventListener('click', U.closeModal); });
@@ -241,15 +241,16 @@ location.href = data.url; return;
     var club = plans.filter(function (p) { return p.id === 'club-monthly'; })[0];
     var until = s.endsAt ? new Date(s.endsAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
     var free = KB.billing === 'unconfigured' || KB.demo;
-    var status = s.active ? 'You are on ' + (s.plan.indexOf('club') === 0 ? 'Club' : 'Pro') + (s.cancelAtPeriodEnd ? '. Access ends on ' + until + '.' : '.') : (free ? 'Test phase — choose any plan and the full workbench opens immediately. No card is required.' : 'Your membership is not active. Choose a plan to unlock the workbench.');
-    var cancelUI = s.active ? (s.cancelAtPeriodEnd ? '<span class="fine">Cancels on ' + until + '</span>' : (free ? '' : '<button class="link-btn" id="kbCancel" type="button">Cancel subscription</button>')) : '';
+    var status = s.active ? 'You are on ' + (s.plan.indexOf('club') === 0 ? 'Club' : 'Pro') + (s.cancelAtPeriodEnd ? '. Access ends on ' + until + '.' : '.') : (free ? 'Test phase — prices are shown in euros and payment is currently waived. Choose a plan and the full workbench opens immediately.' : 'Your membership is not active. Choose a plan to unlock the workbench.');
+    var contact = s.active ? '' : '<div class="checkout-identity"><div class="field"><label for="kbName">Name</label><input id="kbName" type="text" autocomplete="name" placeholder="Your name"></div><div class="field"><label for="kbEmail">Email</label><input id="kbEmail" type="email" autocomplete="email" placeholder="you@club.com"></div></div>';
+var cancelUI = s.active ? (s.cancelAtPeriodEnd ? '<span class="fine">Cancels on ' + until + '</span>' : (free ? '' : '<button class="link-btn" id="kbCancel" type="button">Cancel subscription</button>')) : '';
     U.modal('<div class="modal-head"><div><div class="eyebrow">Kestrel access</div><h2 style="font-size:28px;letter-spacing:-.05em;margin-top:6px">Choose your edge.</h2><p class="sub" style="margin-top:8px">' + status + '</p></div><button class="icon-btn" data-close aria-label="Close">✕</button></div>' +
-      '<div class="upgrade-grid"><div class="upgrade-card"><div class="eyebrow">Pro</div><div class="up-price">' + (free ? 'Free' : euro(proM.amount) + '<small>/month</small>') + '</div><p>For independent scouts and analysts.</p><ul><li>Full player database + exports</li><li>Live centre and match models</li><li>AI Scout and Intelligence Lab</li><li>Unlimited shortlists and reports</li></ul><button class="btn btn-brand btn-block" data-buy="' + proM.id + '">Choose Pro</button>' + (proY ? '<button class="link-btn" data-buy="' + proY.id + '">' + (free ? 'or annual access — same free test' : 'or ' + euro(proY.amount) + '/year — save ' + Math.round((1 - proY.amount / (proM.amount * 12)) * 100) + '%') + '</button>' : '') + '</div>' +
-      '<div class="upgrade-card featured"><div class="eyebrow">Club</div><div class="up-price">' + (free ? 'Free' : euro(club ? club.amount : 49) + '<small>/month</small>') + '</div><p>For recruitment rooms and agencies.</p><ul><li>Everything in Pro</li><li>Shared shortlists and report workspace</li><li>Priority data refresh</li><li>Up to 5 seats</li></ul><button class="btn btn-block" data-buy="' + (club ? club.id : 'club-monthly') + '">Choose Club</button></div></div>' +
-      '<div class="upgrade-foot"><span>' + U.icon('shield', 14) + (free ? ' Free during the test phase. No card required.' : ' Cancel anytime. Secure hosted checkout.') + '</span><span>' + (free ? 'Free test access' : (KB.billing === 'stripe' ? 'Stripe secure checkout' : (KB.state && KB.state.paymentLink ? 'Secure payment link' : 'Paddle secure checkout'))) + '</span></div>' +
+      contact + '<div class="upgrade-grid"><div class="upgrade-card"><div class="eyebrow">Pro</div><div class="up-price">' + euro(proM.amount) + '<small>/month</small></div><p>For independent scouts and analysts.</p><ul><li>Full player database + exports</li><li>Live centre and match models</li><li>AI Scout and Intelligence Lab</li><li>Unlimited shortlists and reports</li></ul><button class="btn btn-brand btn-block" data-buy="' + proM.id + '">Choose Pro</button>' + (proY ? '<button class="link-btn" data-buy="' + proY.id + '">' + (free ? 'or ' + euro(proY.amount) + '/year — free during test' : 'or ' + euro(proY.amount) + '/year — save ' + Math.round((1 - proY.amount / (proM.amount * 12)) * 100) + '%') + '</button>' : '') + '</div>' +
+      '<div class="upgrade-card featured"><div class="eyebrow">Club</div><div class="up-price">' + euro(club ? club.amount : 49) + '<small>/month</small></div><p>For recruitment rooms and agencies.</p><ul><li>Everything in Pro</li><li>Shared shortlists and report workspace</li><li>Priority data refresh</li><li>Up to 5 seats</li></ul><button class="btn btn-block" data-buy="' + (club ? club.id : 'club-monthly') + '">Choose Club</button></div></div>' +
+      '<div class="upgrade-foot"><span>' + U.icon('shield', 14) + (free ? ' Prices in EUR · free during test. No card required.' : ' Cancel anytime. Secure hosted checkout.') + '</span><span>' + (free ? 'Free test access' : (KB.billing === 'stripe' ? 'Stripe secure checkout' : (KB.state && KB.state.paymentLink ? 'Secure payment link' : 'Paddle secure checkout'))) + '</span></div>' +
       (cancelUI ? '<div class="upgrade-cancel">' + cancelUI + '</div>' : ''));
     U.$$('#modal-root [data-close]').forEach(function (b) { b.addEventListener('click', U.closeModal); });
-    U.$$('#modal-root [data-buy]').forEach(function (b) { b.addEventListener('click', function () { var id = b.getAttribute('data-buy'); b.disabled = true; b.textContent = 'Opening…'; KB.checkout(id).catch(function (e) { b.disabled = false; b.textContent = 'Try again'; U.toast(e.message, 'error'); }); }); });
+    U.$$('#modal-root [data-buy]').forEach(function (b) { b.addEventListener('click', function () { var id = b.getAttribute('data-buy'); var cardName = (U.$('#kbName') || {}).value || ''; var cardEmail = (U.$('#kbEmail') || {}).value || ''; b.disabled = true; b.textContent = 'Opening…'; KB.checkout(id, cardEmail, cardName).catch(function (e) { b.disabled = false; b.textContent = 'Try again'; U.toast(e.message, 'error'); }); }); });
     var cancelBtn = U.$('#kbCancel');
     if (cancelBtn) cancelBtn.addEventListener('click', function () {
       cancelBtn.disabled = true; cancelBtn.textContent = 'Cancelling…';

@@ -32,7 +32,7 @@
       crumb([{ label: 'Kestrel', href: '#/' }, { label: 'Competitions' }]) +
       '<div class="head-row"><div><h1>Every league.<br>One language.</h1>' +
       '<p class="sub">Every competition is indexed the same way: standings from real results, squads with portraits, per-90 profiles and a modelled match line. Where a public source is partial, the card says so.</p></div>' +
-      '<div class="head-actions"><a class="btn" href="#/fixtures">' + U.icon('clock', 15) + ' Fixture list</a><a class="btn btn-brand" href="#/players">' + U.icon('users', 15) + ' Player index</a></div></div>' +
+      '<div class="head-actions"><a class="btn" href="#/competitions/new">' + U.icon('grid', 15) + ' Competition workspace</a><a class="btn" href="#/fixtures">' + U.icon('clock', 15) + ' Fixture list</a><a class="btn btn-brand" href="#/players">' + U.icon('users', 15) + ' Player index</a></div></div>' +
       '</div></div>' +
       '<div class="shell" style="padding-top:24px">' +
       '<div class="kpi-grid" data-reveal>' +
