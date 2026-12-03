@@ -309,6 +309,9 @@ html[data-theme='light'] .pitch {
   transform: translate(-50%, -115%); transition: opacity .18s;
 }
 .scatter-tip.on { opacity: 1; }
+.scatter-tip.is-below { transform: translate(-50%, 16px); }
+.scatter-tip .tp { display: flex; align-items: center; gap: 9px; margin-bottom: 6px; }
+.scatter-tip .tp img { width: 42px; height: 42px; border-radius: 50%; object-fit: cover; border: 1.5px solid var(--line-strong); }
 .scatter-tip .n { font-weight: 600; font-size: 12.5px; }
 .scatter-tip .m { color: var(--muted); font-size: 10.5px; margin-bottom: 4px; }
 

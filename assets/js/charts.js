@@ -170,8 +170,24 @@
     var xKey = opts.xKey, yKey = opts.yKey;
     var T0 = theme();
     var palette = (opts.groups || []).reduce(function (a, g) { a[g.key] = T0[g.color] || g.color; return a; }, {});
+    var avatarLimit = opts.avatarLimit == null ? 0 : Number(opts.avatarLimit) || 0;
+    var avatarPoints = avatarLimit > 0 ? points.filter(function (pt) { return !!pt.img; }).sort(function (a, b) { return (opts.avatarBy === 'x' ? b.x - a.x : b.y - a.y); }).slice(0, avatarLimit) : [];
+    var avatarSet = new Set(avatarPoints);
     var hover = null;
     var progress = 1;
+    var avatarCache = {};
+    function avatarRec(src) {
+        if (!src) return null;
+        var rec = avatarCache[src];
+        if (!rec) {
+            rec = { img: new Image(), ready: false, failed: false };
+            rec.img.onload = function () { rec.ready = true; draw(); };
+            rec.img.onerror = function () { rec.failed = true; draw(); };
+            rec.img.src = src;
+            avatarCache[src] = rec;
+        }
+        return rec;
+    }
 
     function bounds() {
       var xs = points.map(function (p) { return p.x; }), ys = points.map(function (p) { return p.y; });
@@ -218,21 +234,47 @@
       ctx.textAlign = 'left';
       ctx.fillText((opts.xLabel || '').toUpperCase(), pad.l + iw - 40, pad.t + ih + 12);
 
-      // points
-      points.forEach(function (pt, idx) {
-        var col = palette[pt.g] || T.brand;
-        var isH = hover && hover.p === pt;
-        var r = isH ? 6 : 3.4;
-        ctx.beginPath();
-        ctx.arc(X(pt.x), Y(pt.y), r * progress, 0, Math.PI * 2);
-        ctx.fillStyle = isH ? col : withAlpha(col, 0.72);
-        ctx.fill();
-        if (isH) {
-          ctx.beginPath();
-          ctx.arc(X(pt.x), Y(pt.y), 10, 0, Math.PI * 2);
-          ctx.strokeStyle = withAlpha(col, .45); ctx.lineWidth = 1.2; ctx.stroke();
-        }
-      });
+ // points
+ points.forEach(function (pt) {
+ if (avatarSet.has(pt)) return;
+ var col = palette[pt.g] || T.brand;
+ var isH = hover && hover.p === pt;
+ var r = isH ? 6 : 3.4;
+ ctx.beginPath();
+ ctx.arc(X(pt.x), Y(pt.y), Math.max(0.1, r * progress), 0, Math.PI * 2);
+ ctx.fillStyle = isH ? col : withAlpha(col, 0.72);
+ ctx.fill();
+ if (isH) {
+ ctx.beginPath();
+ ctx.arc(X(pt.x), Y(pt.y), 10, 0, Math.PI * 2);
+ ctx.strokeStyle = withAlpha(col, .45); ctx.lineWidth = 1.2; ctx.stroke();
+ }
+ });
+ // portraits for the highest points in scope
+ avatarPoints.forEach(function (pt) {
+ var col = palette[pt.g] || T.brand;
+ var isH = hover && hover.p === pt;
+ var cx = X(pt.x), cy = Y(pt.y);
+ var R = (isH ? 14 : 11.5) * Math.max(0.35, progress);
+ var rec = avatarRec(pt.img);
+ ctx.beginPath(); ctx.arc(cx, cy, R + 3, 0, Math.PI * 2);
+ ctx.fillStyle = withAlpha(col, isH ? .34 : .2); ctx.fill();
+ ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2);
+ ctx.fillStyle = T.surface; ctx.fill();
+ if (rec && rec.ready && !rec.failed) {
+ ctx.save();
+ ctx.beginPath(); ctx.arc(cx, cy, R - 1.2, 0, Math.PI * 2); ctx.clip();
+ ctx.drawImage(rec.img, cx - R + 1.2, cy - R + 1.2, (R - 1.2) * 2, (R - 1.2) * 2);
+ ctx.restore();
+ } else {
+ ctx.fillStyle = withAlpha(col, .95);
+ ctx.font = '700 ' + Math.round(R * .78) + 'px ' + T.font;
+ ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+ ctx.fillText(String((pt.p && pt.p.n) || '?').charAt(0).toUpperCase(), cx, cy + .5);
+ }
+ ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2);
+ ctx.strokeStyle = isH ? col : withAlpha(col, .9); ctx.lineWidth = isH ? 2.6 : 2; ctx.stroke();
+ });
     }
 
     function hit(ev) {
@@ -246,8 +288,9 @@
       points.forEach(function (pt) {
         var px = pad.l + ((pt.x - B.xmin) / (B.xmax - B.xmin)) * iw;
         var py = pad.t + ih - ((pt.y - B.ymin) / (B.ymax - B.ymin)) * ih;
-        var d = (px - mx) * (px - mx) + (py - my) * (py - my);
-        if (d < bd) { bd = d; best = pt; }
+ var hitR = avatarSet.has(pt) ? 18 : 14;
+ var d = (px - mx) * (px - mx) + (py - my) * (py - my);
+ if (d < hitR * hitR && d < bd) { bd = d; best = pt; }
       });
       return best;
     }

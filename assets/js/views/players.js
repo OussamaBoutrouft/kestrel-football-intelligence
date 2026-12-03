@@ -623,7 +623,7 @@
       return true;
     });
     var pts = pool.map(function (p) {
-      return { x: mx[2](p) || 0, y: my[2](p) || 0, p: p, g: p.g };
+      return { x: mx[2](p) || 0, y: my[2](p) || 0, p: p, g: p.g, img: KD.photo(p) };
     }).sort(function (a, b) { return (b.p.ks) - (a.p.ks); }).slice(0, 1400);
 
     var groups = [
@@ -648,7 +648,7 @@
       '<div class="field"><label>Minutes</label><select class="select" id="dMin">' +
       [['0', 'Any'], ['300', '300+'], ['600', '600+'], ['900', '900+']].map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === minMin ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div>' +
       '</div></div></div>' +
-      '<div class="shell" style="padding-top:24px"><div class="card" data-reveal><div class="card-head"><div><h3>' + mx[1] + ' vs ' + my[1] + '</h3><span class="dim" style="font-size:10.5px">Each dot is a player · radius fixed · hover for detail</span></div>' +
+      '<div class="shell" style="padding-top:24px"><div class="card" data-reveal><div class="card-head"><div><h3>' + mx[1] + ' vs ' + my[1] + '</h3><span class="dim" style="font-size:10.5px">Portraits mark the 20 highest ' + my[1] + ' points · every dot stays interactive · hover for the player card</span></div>' +
       '<div style="display:flex;gap:12px;flex-wrap:wrap">' + groups.map(function (g) { return '<span style="display:inline-flex;align-items:center;gap:6px;font-size:10px;color:var(--muted)"><i style="width:7px;height:7px;border-radius:50%;background:' + g.color + '"></i>' + g.label + '</span>'; }).join('') + '</div></div>' +
       '<div class="scatter-wrap"><canvas id="scatter"></canvas><div class="scatter-tip" id="scatterTip"></div></div></div>' +
       '<div class="grid g4" id="quadrants" style="margin-top:20px"></div>' +
@@ -662,15 +662,23 @@
         var tip = U.$('#scatterTip', root);
         global.KChart.scatter(U.$('#scatter', root), {
           points: pts, groups: groups, xKey: xk, yKey: yk,
+ avatarLimit: 20, avatarBy: 'y',
           xLabel: mx[1], yLabel: my[1],
           xFmt: mx[3], yFmt: my[3],
           onHover: function (pt, ev) {
             if (!pt) { tip.classList.remove('on'); return; }
             tip.classList.add('on');
-            tip.innerHTML = '<img src="' + KD.photo(pt.p) + '" alt="" style="width:28px;height:28px;border-radius:50%;object-fit:cover;float:right;margin-left:8px" onerror="this.style.display=\'none\'">' +
-              '<div class="n">' + U.esc(pt.p.n) + '</div><div class="m">' + U.esc(KD.team(pt.p.t).short) + ' · ' + pt.p.pos + '</div>' +
-              '<div class="mono" style="font-size:10px">' + mx[1] + ': <b>' + mx[3](pt.x) + '</b><br>' + my[1] + ': <b>' + my[3](pt.y) + '</b></div>';
-            tip.style.left = ev.offsetX + 'px';
+            tip.innerHTML = '<div class="tp"><img src="' + KD.photo(pt.p) + '" alt="" onerror="this.style.display=\'none\'">' +
+ '<div><div class="n">' + U.esc(pt.p.n) + '</div><div class="m">' + U.esc(KD.team(pt.p.t).short) + ' · ' + pt.p.pos + ' · ' + pt.p.age + 'y</div>' +
+ '<div class="mono" style="font-size:10px">Kestrel score <b>' + pt.p.ks + '</b></div></div></div>' +
+ '<div class="mono" style="font-size:10px">' + mx[1] + ': <b>' + mx[3](pt.x) + '</b><br>' + my[1] + ': <b>' + my[3](pt.y) + '</b></div>' +
+ '<div class="mono" style="font-size:9.5px;color:var(--muted);margin-top:4px">Click for the full profile</div>';
+ var wrap = tip.parentElement;
+ var tw = tip.offsetWidth || 220;
+ var left = Math.max(tw / 2 + 8, Math.min(wrap.clientWidth - tw / 2 - 8, ev.offsetX));
+ tip.classList.toggle('is-below', ev.offsetY < 165);
+ tip.style.left = left + 'px';
+ tip.style.top = ev.offsetY + 'px';
             tip.style.top = ev.offsetY + 'px';
           },
           onClick: function (pt) { location.hash = '/player/' + pt.p.id; }
