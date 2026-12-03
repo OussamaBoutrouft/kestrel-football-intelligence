@@ -91,7 +91,7 @@ var suffixF = cycleSuffix(el, id);
 if (fb) {
 el.innerHTML = '€' + fb.amount + (suffixF ? '<small>' + suffixF + '</small>' : '');
 var fine1 = el.parentNode && el.parentNode.querySelector('[data-price-fine]');
-if (fine1) fine1.textContent = '€' + fb.amount + '/' + fb.interval + ' · free during test · no card';
+if (fine1) fine1.textContent = '€' + fb.amount + '/' + fb.interval + ' · test phase · no charge today';
 } else {
 el.textContent = '—';
 }
