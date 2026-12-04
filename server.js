@@ -633,7 +633,7 @@ function mePayload(user) {
 }
 function canCreateCompetitions(user) {
  const view = subView(user);
- return view.active && (view.plan === 'founder' || String(view.plan).indexOf('club') === 0);
+ return view.active && (view.plan === 'founder' || String(view.plan).indexOf('club') === 0 || view.plan === 'demo');
 }
 function competitionRows(user) {
  return competitions.rows.filter(function (c) { return c.ownerId === user.id; }).sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); }).map(function (c) {
