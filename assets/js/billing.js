@@ -130,6 +130,15 @@ KB.confirmStripe = function (sessionId) {
     }).catch(function (e) { U.toast(e.message, 'error'); return null; });
   };
 
+  KB.startDemo = function () {
+    return fetch('/api/demo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+      .then(function (r) { return r.json(); }).then(function (data) {
+        if (!data.ok) throw new Error(data.error || 'Could not start the demo');
+        KB.apply(data);
+        return data;
+      });
+  };
+
   KB.init = function () {
     var btn = U.$('#trialBtn');
     if (btn) btn.addEventListener('click', function () {

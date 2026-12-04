@@ -25,7 +25,9 @@
     var html = '<div class="page-head pricing-head"><div class="shell">' + crumb('Pricing') +
       '<div class="pricing-intro"><div><div class="eyebrow">Membership</div><h1>Choose your edge.</h1></div><p class="lab-lede" id="pricingLede">The public site shows the product. The workbench is private: 15,000+ player profiles, live match models, AI Scout, Intelligence Lab and report tools. Choose a plan, create your account and the full workbench opens immediately. Plans are priced in euros: Pro at €19/month or €180/year, Club at €49/month. Payment is waived during the test phase.</p></div>' +
       '<div class="trial-status" data-kb-state>Checking your access…</div></div></div>' +
-      '<div class="shell pricing-body"><div class="billing-toggle" role="group" aria-label="Billing period" hidden><button type="button" class="on" data-cycle="month">Monthly</button><button type="button" data-cycle="year">Yearly</button><span class="billing-toggle-hint" id="billingHint">Prices shown in your local currency</span></div><div class="price-grid" id="priceGrid">' +
+      '<div class="shell pricing-body">' +
+      '<section class="acct-card acct-demo pricing-demo" id="pricingDemo" aria-label="7-day demo"><div class="acct-card-top"><div><div class="eyebrow no-rule">Demo · 7 days</div><h3>Start with a 7-day demo.</h3></div><span class="badge">No card</span></div><p class="acct-muted">The demo is not a pricing plan. It opens the full workbench free for 7 days, with no payment and no approval. After 7 days it closes automatically and the plans below appear so you can choose one.</p><div class="acct-actions"><button class="btn btn-brand" id="pricingDemoBtn" type="button">Go for demo ' + U.icon('arrow', 16) + '</button><span class="fine" id="pricingDemoMsg">7 days free · no card · one demo per account.</span></div></section>' +
+      '<div class="billing-toggle" role="group" aria-label="Billing period" hidden><button type="button" class="on" data-cycle="month">Monthly</button><button type="button" data-cycle="year">Yearly</button><span class="billing-toggle-hint" id="billingHint">Prices shown in your local currency</span></div><div class="price-grid" id="priceGrid">' +
       '<div class="price-card" data-kb-plan="pro-monthly"><div class="price-top"><span class="eyebrow no-rule">Pro</span><span class="badge">Individual</span></div><div class="price-num" data-price="pro-monthly">€19<small>/month</small></div><p>For scouts, analysts and independent recruitment.</p><ul><li>15,000+ player profiles</li><li>Live centre and post-match layer</li><li>AI Scout and Intelligence Lab</li><li>Unlimited shortlists, reports and exports</li></ul><button class="btn btn-block" data-buy="pro-monthly" data-kb-plan="pro-monthly">Choose Pro</button><span class="price-fine" data-price-fine>€19/month · test phase · no charge today</span></div>' +
       '<div class="price-card featured" data-kb-plan="pro-yearly"><div class="price-flag">Best value</div><div class="price-top"><span class="eyebrow no-rule">Pro annual</span><span class="badge">Season</span></div><div class="price-num" data-price="pro-yearly" data-plain>€180<small>/year</small></div><p>The full workbench for a season.</p><ul><li>Everything in Pro monthly</li><li>One account for the season</li><li>Priority model updates</li><li>Export-ready scout reports</li></ul><button class="btn btn-brand btn-block" data-buy="pro-yearly" data-kb-plan="pro-yearly">Choose annual</button><span class="price-fine" data-price-fine>€180/year · test phase · no charge today</span></div>' +
       '<div class="price-card" data-kb-plan="club-monthly"><div class="price-top"><span class="eyebrow no-rule">Club</span><span class="badge">Teams</span></div><div class="price-num" data-price="club-monthly">€49<small>/month</small></div><p>For recruitment rooms, agencies and federations.</p><ul><li>Everything in Pro</li><li>Shared shortlists and reports</li><li>Up to five seats</li><li>Priority data refresh</li></ul><button class="btn btn-block" data-buy="club-monthly" data-kb-plan="club-monthly">Choose Club</button><span class="price-fine" data-price-fine>€49/month · test phase · no charge today</span></div>' +
@@ -56,6 +58,43 @@
       var toggle = U.$('.billing-toggle');
       if (toggle) toggle.hidden = false;
     }
+    function paintDemo() {
+      var card = U.$('#pricingDemo');
+      if (!card) return;
+      var s = KB.sub();
+      var u = KB.state && KB.state.user;
+      card.hidden = !!(s.active || (u && u.demoUsed));
+    }
+    function startPricingDemo() {
+      var btn = U.$('#pricingDemoBtn');
+      var msg = U.$('#pricingDemoMsg');
+      var card = U.$('#pricingDemo');
+      if (!btn) return;
+      if (KB.sub().active) { location.hash = '#/players'; return; }
+      if (KB.state && KB.state.user && KB.state.user.demoUsed) {
+        if (card) card.hidden = true;
+        U.toast('The 7-day demo has already been used. Choose a plan below.');
+        var usedGrid = U.$('#priceGrid');
+        if (usedGrid) usedGrid.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        return;
+      }
+      btn.disabled = true; btn.textContent = 'Opening…';
+      KB.startDemo().then(function () {
+        U.toast('Demo active — 7 days free');
+        location.hash = '#/players';
+      }).catch(function (err) {
+        btn.disabled = false; btn.textContent = 'Go for demo';
+        if (/already has access/i.test(err.message)) { location.hash = '#/players'; return; }
+        if (/already been used/i.test(err.message)) {
+          if (card) card.hidden = true;
+          U.toast(err.message);
+          var grid = U.$('#priceGrid');
+          if (grid) grid.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          return;
+        }
+        if (msg) msg.innerHTML = '<span style="color:var(--coral)">' + U.esc(err.message) + '</span>';
+      });
+    }
 function bind() {
 if (KB.paintPricing) KB.paintPricing();
       if (paddleLive()) { if (P0._boot) P0._boot.then(paintCycle); else paintCycle(); }
@@ -84,10 +123,28 @@ U.$$('[data-buy]').forEach(function (b) {
               });
             });
           });
+          var demoBtn = U.$('#pricingDemoBtn');
+          if (demoBtn && !demoBtn._bound) {
+            demoBtn._bound = true;
+            demoBtn.addEventListener('click', function () {
+              if (!KB.ready) {
+                var msg = U.$('#pricingDemoMsg');
+                demoBtn.disabled = true; demoBtn.textContent = 'Checking…';
+                KB.init().then(function () {
+                  demoBtn.disabled = false; demoBtn.textContent = 'Go for demo'; paintDemo(); startPricingDemo();
+                }).catch(function (e) {
+                  demoBtn.disabled = false; demoBtn.textContent = 'Go for demo';
+                  if (msg) msg.innerHTML = '<span style="color:var(--coral)">' + U.esc(e.message || 'Could not start the demo') + '</span>';
+                });
+                return;
+              }
+              startPricingDemo();
+            });
+          }
           if (ctx.q.get('billing') === 'success') { U.toast('Payment received — refreshing access'); KB.init(); }
         }
         bind();
-        KB.init().then(function () { bind(); if (paddleLive()) P0.init().then(function () { P0.setCycle(P0.cycle); paintCycle(); }); });
+        KB.init().then(function () { bind(); paintDemo(); if (paddleLive()) P0.init().then(function () { P0.setCycle(P0.cycle); paintCycle(); }); });
       }
     };
   };

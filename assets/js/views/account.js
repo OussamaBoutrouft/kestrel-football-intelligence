@@ -102,10 +102,7 @@ function signInCard(data) {
     if (demoBtn) demoBtn.addEventListener('click', function () {
       var msg = U.$('#demoMsg');
       demoBtn.disabled = true; demoBtn.textContent = 'Opening…';
-      fetch('/api/demo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
-        .then(function (r) { return r.json(); }).then(function (d) {
-          if (!d.ok) throw new Error(d.error || 'Could not start the demo');
-          KB.apply(d);
+      KB.startDemo().then(function () {
           U.toast('Demo active — 7 days free');
           if (global.KAPP) global.KAPP.render();
         }).catch(function (err) {

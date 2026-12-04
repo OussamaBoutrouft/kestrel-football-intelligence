@@ -377,6 +377,10 @@
 .acct-demo h3 { margin-top: 8px; }
 .acct-demo .acct-actions { align-items: center; margin-top: 14px; }
 .acct-demo .fine { margin: 0; }
+.pricing-demo { margin-bottom: 18px; }
+.pricing-demo p { max-width: 74ch; }
+.pricing-demo[hidden] { display: none; }
+.btn[hidden] { display: none !important; }
 .acct-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .acct-card { padding: 22px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); box-shadow: var(--shadow-card); }
 .acct-card h3 { margin: 12px 0 8px; font-family: var(--font-display); font-size: 23px; letter-spacing: -.045em; line-height: 1.08; overflow-wrap: anywhere; }
