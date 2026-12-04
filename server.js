@@ -26,6 +26,8 @@ if (key && process.env[key] === undefined) process.env[key] = value;
 });
 } catch (e) {}
 const PORT = Number(process.env.PORT || 8086);
+const TRUST_PROXY = process.env.TRUST_PROXY === '1' || process.env.RENDER === 'true' || !!process.env.RENDER_SERVICE_ID;
+const MAX_BODY_BYTES = 64 * 1024;
 const PLAYER_DIR = path.join(ROOT, 'assets', 'img', 'players');
 const FOTMOB = 'https://images.fotmob.com/image_resources/playerimages/';
 const PRIVATE_DIR = path.join(ROOT, '.kestrel-data');
@@ -146,10 +148,14 @@ if (!Array.isArray(authTokens)) authTokens = [];
 let competitions = loadJson(COMP_FILE, { rows: [] });
 if (!competitions || !Array.isArray(competitions.rows)) competitions = { rows: [] };
 
-const OPS_PASSWORD = process.env.KESTREL_ADMIN_PASSWORD || 'kestrel-ops-2026';
+const OPS_PASSWORD = String(process.env.KESTREL_ADMIN_PASSWORD || '').trim();
+const OPS_ENABLED = OPS_PASSWORD.length >= 12;
+if (OPS_PASSWORD && !OPS_ENABLED) console.error('[kestrel] KESTREL_ADMIN_PASSWORD must be at least 12 characters. Owner console disabled.');
+if (!OPS_PASSWORD) console.warn('[kestrel] Owner console disabled: set KESTREL_ADMIN_PASSWORD (12+ characters).');
 const OWNER_CODE = String(process.env.KESTREL_OWNER_CODE || '').trim();
 const OWNER_EMAIL = cleanEmail(process.env.KESTREL_OWNER_EMAIL || '');
 const OPS_COOKIE = 'kestrel_ops';
+function adminCookieName(req) { return requestIsSecure(req) ? '__Host-kestrel_ops' : OPS_COOKIE; }
 const RESEND_KEY = process.env.RESEND_API_KEY || '';
 const PUBLIC_BASE = (process.env.PUBLIC_URL || '').replace(/\/$/, '');
 const BETA_SEATS = 500;
@@ -560,7 +566,11 @@ function parseCookies(req) {
   const out = {};
   String(req.headers.cookie || '').split(';').forEach(part => {
     const i = part.indexOf('=');
-    if (i > -1) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+    if (i > -1) {
+      const key = part.slice(0, i).trim();
+      const value = part.slice(i + 1).trim();
+      try { out[key] = decodeURIComponent(value); } catch (e) { out[key] = value; }
+    }
   });
   return out;
 }
@@ -569,8 +579,10 @@ function appendCookie(res, cookie) {
  if (!prev) res.setHeader('Set-Cookie', cookie);
  else res.setHeader('Set-Cookie', [].concat(prev, cookie));
 }
-function setCookie(res, name, value, maxAge) {
-  appendCookie(res, name + '=' + encodeURIComponent(value) + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=' + maxAge);
+function setCookie(req, res, name, value, maxAge) {
+  const bits = [name + '=' + encodeURIComponent(value), 'Path=/', 'HttpOnly', 'SameSite=Lax', 'Max-Age=' + maxAge];
+  if (requestIsSecure(req)) bits.push('Secure');
+  appendCookie(res, bits.join('; '));
 }
 function ensureUser(req, res) {
   const jar = parseCookies(req);
@@ -584,7 +596,7 @@ function ensureUser(req, res) {
     };
     subs.users[id] = user;
     saveJson(SUBS_FILE, subs);
-    setCookie(res, 'kestrel_uid', id, 31536000);
+    setCookie(req, res, 'kestrel_uid', id, 31536000);
   }
   return user;
 }
@@ -626,15 +638,26 @@ function competitionRows(user) {
  });
 }
 function readBody(req) {
-  return new Promise((resolve, reject) => {
-    let body = '';
-    req.on('data', chunk => {
-      body += chunk;
-      if (body.length > 1000000) { reject(new Error('payload too large')); req.destroy(); }
-    });
-    req.on('end', () => { try { resolve(body ? JSON.parse(body) : {}); } catch (e) { reject(e); } });
-    req.on('error', reject);
-  });
+ return new Promise((resolve, reject) => {
+ const type = String(req.headers['content-type'] || '').toLowerCase();
+ if (!/^application\/json(?:\s*;|\s*$)/.test(type)) { req.resume(); reject(new Error('Unsupported content type')); return; }
+ let body = '', size = 0, done = false;
+ req.on('data', chunk => {
+ if (done) return;
+ size += chunk.length;
+ if (size > MAX_BODY_BYTES) { done = true; req.resume(); reject(new Error('payload too large')); return; }
+ body += chunk;
+ });
+ req.on('end', () => {
+ if (done) return;
+ try {
+ const value = body ? JSON.parse(body) : {};
+ if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('JSON object expected');
+ resolve(value);
+ } catch (e) { reject(e); }
+ });
+ req.on('error', reject);
+ });
 }
 function readRawBody(req) {
 return new Promise((resolve, reject) => {
@@ -642,7 +665,7 @@ const chunks = [];
 let size = 0;
 req.on('data', chunk => {
 size += chunk.length;
-if (size > 1048576) { reject(new Error('payload too large')); req.destroy(); return; }
+if (size > 256 * 1024) { reject(new Error('payload too large')); req.destroy(); return; }
 chunks.push(chunk);
 });
 req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
@@ -656,7 +679,7 @@ function sendJson(res, code, value) {
 function cleanEmail(value) {
   const email = String(value || '').trim().toLowerCase();
   if (!email || email.length > 180) return '';
-  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) ? email : '';
+  return /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/.test(email) ? email : '';
 }
 function cleanText(value, max) {
   return String(value == null ? '' : value).replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max || 180);
@@ -682,7 +705,11 @@ function countryOf(req) {
   return '';
 }
 function requestIsSecure(req) {
-  return req.headers['x-forwarded-proto'] === 'https' || !!(req.socket && req.socket.encrypted);
+ if (TRUST_PROXY) {
+ const proto = String(req.headers['x-forwarded-proto'] || '').split(',').map(function (part) { return part.trim().toLowerCase(); }).filter(Boolean).pop();
+ if (proto === 'https') return true;
+ }
+ return !!(req.socket && req.socket.encrypted);
 }
 function setPrivateCookie(req, res, name, value, maxAge, sameSite) {
   const bits = [name + '=' + encodeURIComponent(value), 'Path=/', 'HttpOnly', 'SameSite=' + (sameSite || 'Lax'), 'Max-Age=' + maxAge];
@@ -917,10 +944,8 @@ function issueMagicToken(email) {
   return raw;
 }
 function baseUrl(req) {
-  if (PUBLIC_BASE) return PUBLIC_BASE;
-  const proto = requestIsSecure(req) ? 'https' : 'http';
-  const host = String(req.headers['x-forwarded-host'] || req.headers.host || ('localhost:' + PORT)).split(',')[0].trim();
-  return proto + '://' + host;
+ if (PUBLIC_BASE) return PUBLIC_BASE;
+ return (requestIsSecure(req) ? 'https' : 'http') + '://localhost:' + PORT;
 }
 function magicLink(raw, req) {
   return baseUrl(req) + '/auth?token=' + encodeURIComponent(raw);
@@ -990,6 +1015,13 @@ const adminAttempts = new Map();
 const waitAttempts = new Map();
 const magicAttempts = new Map();
 const founderAttempts = new Map();
+const apiAttempts = new Map();
+const writeAttempts = new Map();
+const checkoutAttempts = new Map();
+const confirmAttempts = new Map();
+const accountAttempts = new Map();
+const competitionAttempts = new Map();
+const authAttempts = new Map();
 function rateLimit(map, key, max, windowMs) {
   const now = Date.now();
   const previous = (map.get(key) || []).filter(function (t) { return now - t < windowMs; });
@@ -999,10 +1031,17 @@ function rateLimit(map, key, max, windowMs) {
   if (map.size > 600) {
     for (const entry of map) { if (!entry[1].some(function (t) { return now - t < windowMs; })) map.delete(entry[0]); }
   }
+  if (map.size > 4000) {
+    for (const key of map.keys()) { if (map.size <= 3000) break; map.delete(key); }
+  }
   return false;
 }
 function requestIp(req) {
-  return String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'local').split(',')[0].trim();
+ if (TRUST_PROXY) {
+ const forwarded = String(req.headers['x-forwarded-for'] || '').split(',').map(function (part) { return part.trim(); }).filter(Boolean).pop();
+ if (forwarded && /^[0-9a-fA-F:.]{3,64}$/.test(forwarded)) return forwarded.replace(/^::ffff:/, '');
+ }
+ return String((req.socket && req.socket.remoteAddress) || 'local').replace(/^::ffff:/, '');
 }
 function adminSignature(expires) {
   return crypto.createHmac('sha256', OPS_PASSWORD).update('kestrel-ops:' + expires).digest('base64url');
@@ -1010,11 +1049,12 @@ function adminSignature(expires) {
 function issueAdminSession(req, res) {
   const expires = Date.now() + 12 * 3600000;
   const token = String(expires) + '.' + adminSignature(expires);
-  setPrivateCookie(req, res, OPS_COOKIE, token, 43200, 'Strict');
+  setPrivateCookie(req, res, adminCookieName(req), token, 43200, 'Strict');
   return expires;
 }
 function isAdmin(req) {
-  const token = parseCookies(req)[OPS_COOKIE] || '';
+ if (!OPS_ENABLED) return false;
+  const token = parseCookies(req)[adminCookieName(req)] || '';
   const point = token.indexOf('.');
   if (point < 1) return false;
   const expires = Number(token.slice(0, point));
@@ -1022,7 +1062,7 @@ function isAdmin(req) {
   if (!expires || expires < Date.now()) return false;
   const expected = adminSignature(expires);
   if (signature.length !== expected.length) return false;
-  try { return crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected)); } catch (e) { return false; }
+ return secureEqual(signature, expected);
 }
 function requireAdmin(req, res) {
   if (isAdmin(req)) return true;
@@ -1148,9 +1188,7 @@ function openTestAccess(user, planId) {
 }
 function ownerCodeMatches(value) {
  if (!OWNER_CODE) return false;
- const a = Buffer.from(String(value || '').trim());
- const b = Buffer.from(OWNER_CODE);
- return a.length === b.length && crypto.timingSafeEqual(a, b);
+ return secureEqual(String(value || '').trim(), OWNER_CODE);
 }
 function grantFounder(user, body) {
  if (!OWNER_CODE) throw new Error('Founder access is not configured');
@@ -1185,7 +1223,10 @@ function accessRequest(body, req, res) {
   }
   if (!user || !user.email) {
     const existing = findUserByEmail(email);
-    if (existing) throw new Error('This email already has a Kestrel account. Open it on the browser where it was created, or ask the owner to restore access.');
+    if (existing) {
+      sendMagicLink(existing, req).catch(function () {});
+      return { existing: true, email: email };
+    }
     if (!user) user = createUserForEmail(email, name);
   }
   if (!user.email) user.email = email;
@@ -1341,13 +1382,76 @@ async function liveRoute(req, res, url) {
     const data = await getLive(date);
     sendJson(res, 200, data);
   } catch (e) {
-    sendJson(res, 502, { ok: false, error: 'Live feed unavailable', detail: e.message });
+    sendJson(res, 502, { ok: false, error: 'Live feed unavailable' });
   }
 }
 
 function send(res, code, body, headers) {
   res.writeHead(code, Object.assign({ 'X-Content-Type-Options': 'nosniff' }, headers || {}));
   res.end(body);
+}
+function securityLog(name, req, detail) {
+ try {
+ const safePath = String((req && req.url) || '').replace(/[\r\n]/g, ' ').slice(0, 140);
+ const safeDetail = String(detail || '').replace(/[\r\n]/g, ' ').slice(0, 180);
+ console.warn('[security] ' + name + ' ip=' + requestIp(req) + ' path=' + safePath + (safeDetail ? ' ' + safeDetail : ''));
+ } catch (e) {}
+}
+function securityHeaders(req, res) {
+ res.setHeader('X-Content-Type-Options', 'nosniff');
+ res.setHeader('X-Frame-Options', 'DENY');
+ res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+ res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(self "https://*.paddle.com" "https://*.paddle.io")');
+ res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+ res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+ res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
+ res.setHeader('X-Request-Id', crypto.randomUUID());
+ if (requestIsSecure(req)) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains; preload');
+ res.setHeader('Content-Security-Policy', [
+ "default-src 'self'",
+ "base-uri 'none'",
+ "object-src 'none'",
+ "frame-ancestors 'none'",
+ "form-action 'self' https://*.paddle.com https://*.paddle.io",
+ "script-src 'self' 'unsafe-inline' https://cdn.paddle.com https://*.paddle.com https://*.paddle.io",
+ "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+ "img-src 'self' data: blob: https:",
+ "font-src 'self' data: https://fonts.gstatic.com",
+ "connect-src 'self' https://*.paddle.com https://*.paddle.io https://api.stripe.com",
+ "frame-src https://*.paddle.com https://*.paddle.io",
+ "worker-src 'self' blob:",
+ "manifest-src 'self'",
+ requestIsSecure(req) ? 'upgrade-insecure-requests' : ''
+ ].filter(Boolean).join('; '));
+}
+function sameOrigin(req) {
+ const origin = String(req.headers.origin || '');
+ if (!origin) {
+ const site = String(req.headers['sec-fetch-site'] || '');
+ return site === 'same-origin' || site === 'none';
+ }
+ try {
+ const parsed = new URL(origin);
+ const host = String(req.headers.host || '');
+ return !!host && parsed.host === host && (parsed.protocol === 'https:' || parsed.protocol === 'http:');
+ } catch (e) { return false; }
+}
+function secureEqual(a, b) {
+ const leftText = String(a || '');
+ const rightText = String(b || '');
+ if (!leftText || !rightText) return false;
+ const left = crypto.createHash('sha256').update(leftText, 'utf8').digest();
+ const right = crypto.createHash('sha256').update(rightText, 'utf8').digest();
+ return crypto.timingSafeEqual(left, right);
+}
+function blockSensitivePath(rel) {
+ const segments = String(rel || '').split('/').filter(Boolean);
+ for (const segment of segments) if (segment.charAt(0) === '.' && segment !== '.well-known') return true;
+ return segments.some(function (segment) { return /^(?:server\.js|package(?:-lock)?\.json|Dockerfile|render\.yaml|start\.bat|SECURITY\.md|tools|node_modules)$/i.test(segment); });
+}
+function insideRoot(file) {
+ const rel = path.relative(ROOT, file);
+ return !!rel && !rel.startsWith('..' + path.sep) && rel !== '..' && !path.isAbsolute(rel);
 }
 
 async function imageType(file) {
@@ -1383,30 +1487,61 @@ async function servePlayer(req, res, id) {
 }
 
 async function serveStatic(req, res, pathname) {
-  let rel = decodeURIComponent(pathname.split('?')[0]);
-  if (rel === '/' || rel === '') rel = '/index.html';
-  if (/^\/(?:\.kestrel-data|server\.js|package(?:-lock)?\.json|tools(?:\/|$))/i.test(rel)) return send(res, 404, 'Not found', { 'Content-Type': 'text/plain' });
-  const file = path.join(ROOT, path.normalize(rel).replace(/^(\.\.[\/\\])+/, ''));
-  if (!file.startsWith(ROOT)) return send(res, 403, 'Forbidden');
-  let stat;
-  try { stat = await fsp.stat(file); } catch (e) { return send(res, 404, 'Not found', { 'Content-Type': 'text/plain' }); }
-  if (stat.isDirectory()) return serveStatic(req, res, path.join(rel, 'index.html'));
-  const ext = path.extname(file).toLowerCase();
-  const isAsset = /\.(png|jpg|jpeg|webp|svg|woff2|ico)$/.test(ext);
-  const isChunk = /^\/assets\/js\/data\/chunk_[^/]+\.js$/.test(rel);
-  const versioned = /[?&]v=/.test(req.url || '');
-  const headers = {
-    'Content-Type': (ext === '.png' ? await imageType(file) : null) || MIME[ext] || 'application/octet-stream',
-    'Cache-Control': isChunk && versioned ? 'public, max-age=31536000, immutable' : isAsset ? 'public, max-age=86400' : 'no-cache'
-  };
-  const stream = fs.createReadStream(file);
-  res.writeHead(200, headers);
-  stream.pipe(res);
-  stream.on('error', () => { try { res.destroy(); } catch (e) {} });
+ let rel;
+ try { rel = decodeURIComponent(String(pathname || '/')); } catch (err) { return send(res, 400, 'Bad request', { 'Content-Type': 'text/plain' }); }
+ rel = rel.split('?')[0];
+ if (!rel.startsWith('/')) rel = '/' + rel;
+ rel = path.posix.normalize(rel);
+ if (rel === '/' || rel === '') rel = '/index.html';
+ if (rel.indexOf('\0') > -1 || rel.indexOf('\\') > -1 || blockSensitivePath(rel)) return send(res, 404, 'Not found', { 'Content-Type': 'text/plain' });
+ const file = path.join(ROOT, rel);
+ if (!insideRoot(file)) { securityLog('path-containment', req, rel); return send(res, 403, 'Forbidden', { 'Content-Type': 'text/plain' }); }
+ let real;
+ try { real = await fsp.realpath(file); } catch (e) { return send(res, 404, 'Not found', { 'Content-Type': 'text/plain' }); }
+ if (!insideRoot(real)) { securityLog('path-realpath-escape', req, rel); return send(res, 403, 'Forbidden', { 'Content-Type': 'text/plain' }); }
+ const realRel = path.relative(ROOT, real).split(path.sep).join('/');
+ if (blockSensitivePath('/' + realRel)) { securityLog('sensitive-realpath', req, rel); return send(res, 404, 'Not found', { 'Content-Type': 'text/plain' }); }
+ let stat;
+ try { stat = await fsp.stat(real); } catch (e) { return send(res, 404, 'Not found', { 'Content-Type': 'text/plain' }); }
+ if (stat.isDirectory()) return serveStatic(req, res, rel.replace(/\/+$/, '') + '/index.html');
+ const ext = path.extname(real).toLowerCase();
+ const isAsset = /\.(png|jpg|jpeg|webp|svg|woff2|ico)$/.test(ext);
+ const isChunk = /^\/assets\/js\/data\/chunk_[^/]+\.js$/.test(rel);
+ const versioned = /[?&]v=/.test(req.url || '');
+ const headers = {
+ 'Content-Type': (ext === '.png' ? await imageType(real) : null) || MIME[ext] || 'application/octet-stream',
+ 'Cache-Control': isChunk && versioned ? 'public, max-age=31536000, immutable' : isAsset ? 'public, max-age=86400' : 'no-cache',
+ 'X-Content-Type-Options': 'nosniff'
+ };
+ const stream = fs.createReadStream(real);
+ res.writeHead(200, headers);
+ stream.pipe(res);
+ stream.on('error', () => { try { res.destroy(); } catch (e) {} });
 }
 
-const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, 'http://localhost');
+const server = http.createServer({ requestTimeout: 20000, headersTimeout: 12000, keepAliveTimeout: 5000, maxHeaderSize: 16 * 1024 }, async (req, res) => {
+ securityHeaders(req, res);
+ let url;
+ try { url = new URL(req.url, 'http://localhost'); } catch (e) { return sendJson(res, 400, { ok: false, error: 'Bad request' }); }
+ const ip = requestIp(req);
+ if (url.pathname.startsWith('/api/') && rateLimit(apiAttempts, 'api:' + ip, 240, 60000)) {
+ securityLog('api-rate-limit', req);
+ res.setHeader('Retry-After', '60');
+ return sendJson(res, 429, { ok: false, error: 'Too many requests. Slow down and try again shortly.' });
+ }
+ if (req.method === 'OPTIONS') { res.setHeader('Allow', 'GET, HEAD, POST, OPTIONS'); res.writeHead(204); return res.end(); }
+ if (['GET', 'HEAD', 'POST'].indexOf(req.method) === -1) { securityLog('method-not-allowed', req); return sendJson(res, 405, { ok: false, error: 'Method not allowed' }); }
+ if (req.method === 'POST' && url.pathname !== '/api/paddle/webhook') {
+ if (rateLimit(writeAttempts, 'write:' + ip, 40, 60000)) {
+ securityLog('write-rate-limit', req);
+ res.setHeader('Retry-After', '60');
+ return sendJson(res, 429, { ok: false, error: 'Too many attempts. Try again shortly.' });
+ }
+ if (!sameOrigin(req)) {
+ securityLog('cross-origin-write-blocked', req);
+ return sendJson(res, 403, { ok: false, error: 'Request origin not allowed' });
+ }
+ }
   const m = url.pathname.match(/^\/img\/player\/(\d+)\.png$/);
   if (m) return servePlayer(req, res, m[1]);
 
@@ -1446,6 +1581,7 @@ if (url.pathname === '/api/health') return sendJson(res, 200, { ok: true, app: '
     } catch (e) { return sendJson(res, 400, { ok: false }); }
   }
   if (url.pathname === '/api/subscribe' && req.method === 'POST') {
+ if (rateLimit(checkoutAttempts, 'subscribe:' + requestIp(req), 8, 3600000)) return sendJson(res, 429, { ok: false, error: 'Too many checkout attempts. Try again later.' });
     try {
       const user = ensureUser(req, res);
       const body = await readBody(req);
@@ -1497,6 +1633,7 @@ if (!process.env.STRIPE_SECRET_KEY) {
     }
   }
   if (url.pathname === '/api/stripe/confirm' && req.method === 'POST') {
+ if (rateLimit(confirmAttempts, 'stripe-confirm:' + requestIp(req), 30, 3600000)) return sendJson(res, 429, { ok: false, error: 'Too many confirmation attempts. Try again later.' });
     if (!process.env.STRIPE_SECRET_KEY) return sendJson(res, 400, { ok: false, error: 'Stripe is not configured' });
     try {
       const user = ensureUser(req, res);
@@ -1534,6 +1671,7 @@ if (!process.env.STRIPE_SECRET_KEY) {
     }
   }
   if (url.pathname === '/api/activate' && req.method === 'POST') {
+ if (rateLimit(accountAttempts, 'activate:' + requestIp(req), 12, 3600000)) return sendJson(res, 429, { ok: false, error: 'Too many attempts. Try again later.' });
     try {
       if (process.env.DEMO_PAYMENTS !== '1' || process.env.STRIPE_SECRET_KEY) return sendJson(res, 403, { ok: false, error: 'Use Stripe Checkout' });
       const user = ensureUser(req, res);
@@ -1551,6 +1689,7 @@ if (!process.env.STRIPE_SECRET_KEY) {
     }
   }
   if (url.pathname === '/api/cancel' && req.method === 'POST') {
+ if (rateLimit(accountAttempts, 'cancel:' + requestIp(req), 12, 3600000)) return sendJson(res, 429, { ok: false, error: 'Too many attempts. Try again later.' });
     const user = ensureUser(req, res);
     const s = user.subscription || {};
     if (s.plan === 'founder') return sendJson(res, 400, { ok: false, error: 'Founder access is lifetime and does not need to be cancelled.' });
@@ -1668,6 +1807,7 @@ return sendJson(res, 400, { ok: false, error: 'Could not load competitions' });
 }
 }
 if (url.pathname === '/api/competitions' && req.method === 'POST') {
+ if (rateLimit(competitionAttempts, 'competitions:' + requestIp(req), 30, 3600000)) return sendJson(res, 429, { ok: false, error: 'Too many competition changes. Try again later.' });
 try {
 const user = ensureUser(req, res);
 if (!canCreateCompetitions(user)) return sendJson(res, 402, { ok: false, upgrade: true, error: 'Competition creation is included with Club and Founder access.' });
@@ -1687,6 +1827,7 @@ return sendJson(res, 400, { ok: false, error: 'Could not create the competition'
 }
 }
 if (/^\/api\/competitions\/[a-f0-9-]{36}$/.test(url.pathname) && req.method === 'DELETE') {
+ if (rateLimit(competitionAttempts, 'competitions-delete:' + requestIp(req), 30, 3600000)) return sendJson(res, 429, { ok: false, error: 'Too many competition changes. Try again later.' });
 try {
 const user = ensureUser(req, res);
 if (!canCreateCompetitions(user)) return sendJson(res, 402, { ok: false, upgrade: true, error: 'Competition access required' });
@@ -1705,6 +1846,7 @@ if (url.pathname === '/api/access-request' && req.method === 'POST') {
       if (rateLimit(waitAttempts, 'access:' + requestIp(req), 8, 3600000)) return sendJson(res, 429, { ok: false, error: 'Too many attempts. Try again later.' });
       const body = await readBody(req);
       const request = accessRequest(body, req, res);
+      if (request.existing) return sendJson(res, 200, { ok: true, sent: true, message: 'If this email belongs to a Kestrel account, a sign-in link is on its way.' });
       return sendJson(res, 200, Object.assign(request.me, { requested: true, plan: request.plan, email: request.email, url: '/#/account', emailSent: false }));
     } catch (e) {
       return sendJson(res, 400, { ok: false, error: e.message || 'Could not send your request' });
@@ -1718,7 +1860,7 @@ if (url.pathname === '/api/access-request' && req.method === 'POST') {
       if (!email) return sendJson(res, 400, { ok: false, error: 'Enter a valid email' });
       const user = findUserByEmail(email);
       if (user) sendMagicLink(user, req).catch(function () {});
-      return sendJson(res, 200, { ok: true, sent: !!user, message: 'If this email belongs to a Kestrel account, a sign-in link is on its way.' });
+      return sendJson(res, 200, { ok: true, sent: true, message: 'If this email belongs to a Kestrel account, a sign-in link is on its way.' });
     } catch (e) {
       return sendJson(res, 400, { ok: false, error: 'Could not send the sign-in link' });
     }
@@ -1726,6 +1868,12 @@ if (url.pathname === '/api/access-request' && req.method === 'POST') {
 
 
   if (url.pathname === '/auth') {
+    if (rateLimit(authAttempts, 'auth:' + requestIp(req), 60, 600000)) {
+      res.setHeader('Retry-After', '600');
+      return sendJson(res, 429, { ok: false, error: 'Too many sign-in attempts. Try again later.' });
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Referrer-Policy', 'no-referrer');
     const raw = url.searchParams.get('token') || '';
     const hash = crypto.createHash('sha256').update(raw).digest('hex');
     const token = authTokens.filter(function (t) { return t.hash === hash && !t.used && t.expiresAt > Date.now(); })[0];
@@ -1752,18 +1900,18 @@ if (url.pathname === '/api/access-request' && req.method === 'POST') {
   }
   if (url.pathname === '/api/admin/login' && req.method === 'POST') {
     try {
+      if (!OPS_ENABLED) return sendJson(res, 503, { ok: false, error: 'Owner sign-in is not configured' });
       if (rateLimit(adminAttempts, requestIp(req), 7, 900000)) return sendJson(res, 429, { ok: false, error: 'Too many attempts. Wait 15 minutes.' });
       const body = await readBody(req);
-      const supplied = Buffer.from(String(body.password || ''));
-      const expected = Buffer.from(OPS_PASSWORD);
-      const valid = supplied.length === expected.length && crypto.timingSafeEqual(supplied, expected);
-      if (!valid) return sendJson(res, 401, { ok: false, error: 'Incorrect password' });
+      const supplied = String(body.password || '').slice(0, 200);
+      const valid = secureEqual(supplied, OPS_PASSWORD);
+      if (!valid) { securityLog('admin-login-failed', req); return sendJson(res, 401, { ok: false, error: 'Incorrect password' }); }
       const expires = issueAdminSession(req, res);
       return sendJson(res, 200, { ok: true, expires: expires });
-    } catch (e) { return sendJson(res, 400, { ok: false, error: 'Bad request' }); }
+    } catch (e) { securityLog('admin-login-error', req, e.message); return sendJson(res, 400, { ok: false, error: 'Bad request' }); }
   }
   if (url.pathname === '/api/admin/logout' && req.method === 'POST') {
-    setPrivateCookie(req, res, OPS_COOKIE, '', 0, 'Strict');
+    setPrivateCookie(req, res, adminCookieName(req), '', 0, 'Strict');
     return sendJson(res, 200, { ok: true });
   }
   if (url.pathname === '/api/admin/me') {
@@ -1870,7 +2018,11 @@ if (url.pathname === '/api/access-request' && req.method === 'POST') {
     if (!requireAdmin(req, res)) return;
     const cols = ['email', 'name', 'platform', 'country', 'status', 'at', 'invitedAt', 'source'];
     const csv = [cols.join(',')].concat(waitlist.map(function (w) {
-      return cols.map(function (col) { return '"' + String(w[col] == null ? '' : w[col]).replace(/"/g, '""') + '"'; }).join(',');
+      return cols.map(function (col) {
+        let value = String(w[col] == null ? '' : w[col]);
+        if (/^[=+\-@\t\r]/.test(value)) value = "'" + value;
+        return '"' + value.replace(/"/g, '""') + '"';
+      }).join(',');
     })).join('\n');
     res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="kestrel-beta-list.csv"', 'Cache-Control': 'no-store' });
     return res.end('\ufeff' + csv);
@@ -1933,6 +2085,7 @@ plans: PLAN_LIST.map(function (p) { return { plan: p.id, ready: !!paddlePriceId(
 });
 }
 if (url.pathname === '/api/paddle/checkout' && req.method === 'POST') {
+ if (rateLimit(checkoutAttempts, 'paddle-checkout:' + requestIp(req), 8, 3600000)) return sendJson(res, 429, { ok: false, error: 'Too many checkout attempts. Try again later.' });
 if (!paddleCheckoutReady()) return sendJson(res, 503, { ok: false, code: 'PAYMENT_SETUP', error: 'Paddle is not configured yet.' });
 try {
 const user = ensureUser(req, res);
@@ -1948,6 +2101,7 @@ return sendJson(res, 502, { ok: false, error: String(e.message || 'Checkout unav
 }
 }
 if (url.pathname === '/api/paddle/confirm' && req.method === 'POST') {
+ if (rateLimit(confirmAttempts, 'paddle-confirm:' + requestIp(req), 30, 3600000)) return sendJson(res, 429, { ok: false, error: 'Too many confirmation attempts. Try again later.' });
 if (!PADDLE_KEY) return sendJson(res, 400, { ok: false, error: 'Paddle is not configured' });
 try {
 const user = ensureUser(req, res);
@@ -1995,12 +2149,18 @@ return sendJson(res, 200, { ok: true, url: overview });
 return sendJson(res, 502, { ok: false, error: 'Could not open the Paddle portal' });
 }
 }
+  if (req.method !== 'GET' && req.method !== 'HEAD') return sendJson(res, 405, { ok: false, error: 'Method not allowed' });
 await serveStatic(req, res, url.pathname);
   } catch (e) {
     send(res, 500, 'Server error');
   }
 });
 
+server.on('clientError', function (err, socket) {
+ if (socket && socket.writable) socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+});
+process.on('unhandledRejection', function (err) { console.error('[kestrel] unhandled rejection', err && err.message ? err.message : err); });
+process.on('uncaughtException', function (err) { console.error('[kestrel] uncaught exception', err && err.stack ? err.stack : err); setTimeout(function () { process.exit(1); }, 100); });
 (async function start() {
   await initStore();
   server.listen(PORT, () => {

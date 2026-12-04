@@ -188,11 +188,11 @@
     if (!target.players.some(function (x) { return x === pid; })) {
       target.players.unshift(pid);
       UI.saveLists(l);
-      U.toast('Added to ' + U.esc(target.name));
+      U.toast('Added to ' + target.name);
     } else {
       target.players = target.players.filter(function (x) { return x !== pid; });
       UI.saveLists(l);
-      U.toast('Removed from ' + U.esc(target.name));
+      U.toast('Removed from ' + target.name);
     }
     UI.syncSaveButtons(pid);
   };

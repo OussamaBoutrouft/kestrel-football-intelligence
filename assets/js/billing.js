@@ -202,6 +202,12 @@ location.href = data.url; return;
       fetch('/api/access-request', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ plan: plan.id, email: mail, name: name }) })
         .then(function (r) { return r.json(); }).then(function (d) {
           if (!d.ok) throw new Error(d.error || 'Could not create the account');
+          if (d.sent && !d.user) {
+            send.disabled = false; send.textContent = 'Create my account';
+            U.closeModal();
+            U.toast(d.message || 'Check your inbox for a sign-in link');
+            return;
+          }
           KB.apply(d);
           U.closeModal();
           location.hash = '#/account';

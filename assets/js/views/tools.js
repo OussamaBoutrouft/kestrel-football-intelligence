@@ -201,7 +201,7 @@
             if (list.players.indexOf(id) === -1) list.players.unshift(id);
             UI.saveLists(l);
             U.closeModal();
-            U.toast('Added to ' + U.esc(active.name));
+            U.toast('Added to ' + active.name);
             location.hash = '/shortlist?list=' + active.id;
           });
         });

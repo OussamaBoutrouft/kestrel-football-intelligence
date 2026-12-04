@@ -143,7 +143,8 @@
     if (!root) return;
     var el = document.createElement('div');
     el.className = 'toast';
-    el.innerHTML = '<span class="dot" style="background:' + (type === 'error' ? 'var(--coral)' : type === 'partial' ? 'var(--gold)' : 'var(--brand)') + '"></span>' + msg;
+    el.innerHTML = '<span class="dot" style="background:' + (type === 'error' ? 'var(--coral)' : type === 'partial' ? 'var(--gold)' : 'var(--brand)') + '"></span>';
+    el.appendChild(document.createTextNode(String(msg == null ? '' : msg)));
     root.appendChild(el);
     setTimeout(function () {
       el.classList.add('out');
