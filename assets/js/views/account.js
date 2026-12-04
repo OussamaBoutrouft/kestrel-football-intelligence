@@ -10,8 +10,9 @@
     if (!value) return '—';
     return new Date(value).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
   }
-  function planName(id) { return id === 'founder' ? 'Founder' : id && id.indexOf('club') === 0 ? 'Club' : 'Pro'; }
+  function planName(id) { return id === 'demo' ? 'Demo' : id === 'founder' ? 'Founder' : id && id.indexOf('club') === 0 ? 'Club' : 'Pro'; }
   function planAmount(id) {
+if (id === 'demo') return 'Free · 7 days';
 if (id === 'founder') return 'Complimentary';
     var p = KB.plan(id);
     return p ? euro(p.amount) + '/' + (p.interval === 'year' ? 'year' : 'month') : '';
@@ -35,39 +36,51 @@ function signInCard(data) {
     var u = data.user || {};
     var stores = (config && config.storeUrls) || {};
     var free = data.billing === 'unconfigured' || data.demoPayments;
-var founder = s.plan === 'founder';
-    var when = s.cancelAtPeriodEnd ? 'Access ends' : 'Next renewal';
+    var founder = s.plan === 'founder';
+    var demo = s.plan === 'demo';
+    var days = Math.max(0, Number(s.daysLeft) || 0);
+    var when = demo ? 'Demo ends' : s.cancelAtPeriodEnd ? 'Access ends' : 'Next renewal';
+    var planLabel = planName(s.plan);
+    var sealNote = demo ? days + (days === 1 ? ' day left' : ' days left') : founder ? 'Lifetime' : free ? 'Test phase' : 'Active';
+    var intro = demo ? 'Every workbench feature is open for ' + days + (days === 1 ? ' more day' : ' more days') + '. No card, no charge. When the demo ends, the plans appear here so you can choose one.' : 'Your Kestrel workspace is active. The player database, live models, AI Scout, Intelligence Lab and reports are open on this account.';
+    var membershipText = demo ? 'Free 7-day demo. No card, no charge. Choose a plan any time to keep the workbench open after day 7.' : founder ? 'Complimentary founder access. Every feature is unlocked, including competition creation. No billing, no renewal, no cancellation.' : free ? 'Test phase. No charge, no card, no renewal, nothing to cancel.' : (s.cancelAtPeriodEnd ? 'Cancelled. Your access remains open until ' + date(s.endsAt) + '.' : 'Renews automatically. Cancel any time before the next period.');
     return '<div class="page-head acct-head"><div class="shell">' + crumb('Account') +
-      '<div class="acct-hero"><div><div class="eyebrow">Member account</div><h1>Welcome back' + (u.name ? ', ' + U.esc(u.name.split(' ')[0]) : '') + '.</h1><p class="lab-lede">Your Kestrel workspace is active. The player database, live models, AI Scout, Intelligence Lab and reports are open on this account.</p></div>' +
-      '<div class="acct-seal"><span class="status-dot"></span><b>' + planName(s.plan) + ' member</b><small>' + (founder ? 'Lifetime' : free ? 'Test phase' : 'Active') + '</small></div></div></div></div>' +
+      '<div class="acct-hero"><div><div class="eyebrow">Member account</div><h1>' + (demo ? 'Your 7-day demo is live' : 'Welcome back' + (u.name ? ', ' + U.esc(u.name.split(' ')[0]) : '') + '.') + '</h1><p class="lab-lede">' + intro + '</p></div>' +
+      '<div class="acct-seal"><span class="status-dot"></span><b>' + (demo ? 'Demo access' : planLabel + ' member') + '</b><small>' + sealNote + '</small></div></div></div></div>' +
       '<div class="shell acct-body"><div class="acct-grid">' +
-      '<div class="acct-card acct-plan"><div class="acct-card-top"><div class="eyebrow no-rule">Membership</div><span class="badge">' + (s.active ? 'Active' : 'Inactive') + '</span></div><div class="acct-price">' + (founder ? 'Lifetime' : planAmount(s.plan)) + '</div><p class="acct-muted">' + (founder ? 'Complimentary founder access. Every feature is unlocked, including competition creation. No billing, no renewal, no cancellation.' : free ? 'Test phase. No charge, no card, no renewal, nothing to cancel.' : (s.cancelAtPeriodEnd ? 'Cancelled. Your access remains open until ' + date(s.endsAt) + '.' : 'Renews automatically. Cancel any time before the next period.')) + '</p><div class="acct-rows"><div><span>Plan</span><b>' + planName(s.plan) + '</b></div>' + (founder ? '<div><span>Access</span><b>Lifetime</b></div>' : free ? '<div><span>Phase</span><b>Test phase</b></div>' : '<div><span>' + when + '</span><b>' + date(s.endsAt) + '</b></div>') + '<div><span>Member since</span><b>' + date(s.startedAt) + '</b></div></div><div class="acct-actions">' + (founder ? '<a class="btn btn-brand" href="#/competitions/new">Create a competition</a>' : free ? '<a class="btn btn-brand" href="#/pricing">View plans</a>' : '<button class="btn btn-brand" id="acctBilling">Manage billing</button>' + (s.cancelAtPeriodEnd ? '' : '<button class="btn" id="acctCancel">Cancel plan</button>')) + '</div></div>' +
+      '<div class="acct-card acct-plan"><div class="acct-card-top"><div class="eyebrow no-rule">Membership</div><span class="badge">' + (s.active ? 'Active' : 'Inactive') + '</span></div><div class="acct-price">' + (demo ? 'Free · 7 days' : founder ? 'Lifetime' : planAmount(s.plan)) + '</div><p class="acct-muted">' + membershipText + '</p><div class="acct-rows"><div><span>Plan</span><b>' + planLabel + '</b></div>' + (demo ? '<div><span>Demo ends</span><b>' + date(s.endsAt) + '</b></div>' : founder ? '<div><span>Access</span><b>Lifetime</b></div>' : free ? '<div><span>Phase</span><b>Test phase</b></div>' : '<div><span>' + when + '</span><b>' + date(s.endsAt) + '</b></div>') + '<div><span>Member since</span><b>' + date(s.startedAt) + '</b></div></div><div class="acct-actions">' + (demo ? '<a class="btn btn-brand" href="#/pricing">Choose a plan</a>' : founder ? '<a class="btn btn-brand" href="#/competitions/new">Create a competition</a>' : free ? '<a class="btn btn-brand" href="#/pricing">View plans</a>' : '<button class="btn btn-brand" id="acctBilling">Manage billing</button>' + (s.cancelAtPeriodEnd ? '' : '<button class="btn" id="acctCancel">Cancel plan</button>')) + '</div></div>' +
       '<div class="acct-card"><div class="eyebrow no-rule">Identity</div><h3>' + U.esc(u.email || 'Email not set') + '</h3><div class="acct-rows"><div><span>Name</span><b>' + U.esc(u.name || '—') + '</b></div><div><span>Country</span><b>' + U.esc(u.country || '—') + '</b></div><div><span>Account ID</span><b class="mono">' + U.esc(String(u.id || '').slice(0, 12)) + '</b></div></div><p class="acct-muted">' + (data.emailProvider === 'resend' ? 'This email is your key to the account. Keep it current; receipts and sign-in links go here.' : 'This email identifies your account and is how we match your billing details to this membership.') + '</p></div>' +
       '<div class="acct-card"><div class="eyebrow no-rule">Mobile</div><h3>Kestrel in your pocket.</h3><p class="acct-muted">Install the private build, then sign in with the same email.</p><div class="acct-store-row">' +
       '<a class="btn" href="' + (stores.ios ? U.esc(stores.ios) : '#/apps') + '" target="' + (stores.ios ? '_blank' : '_self') + '" rel="noopener">App Store' + (stores.ios ? '' : ' · beta') + '</a>' +
       '<a class="btn" href="' + (stores.android ? U.esc(stores.android) : '#/apps') + '" target="' + (stores.android ? '_blank' : '_self') + '" rel="noopener">Google Play' + (stores.android ? '' : ' · beta') + '</a></div><a class="acct-link" href="#/apps">About the mobile app ' + U.icon('external', 12) + '</a></div>' +
       founderCard(data) +
- signInCard(data) +
+      signInCard(data) +
       '<div class="acct-card acct-quiet"><div class="eyebrow no-rule">Session</div><h3>Sign out of this browser.</h3><p class="acct-muted">Your membership stays active. Use a sign-in link to return.</p><button class="btn" id="acctLogout">Sign out</button></div>' +
       '</div></div>';
   }
   function inactiveHtml(data, config) {
     var u = (data && data.user) || {};
+    var sub = (data && data.subscription) || {};
     var payment = (config && config.paymentLink) || '';
-var liveBilling = !!(data && (data.billing === 'paddle' || data.billing === 'stripe'));
+    var liveBilling = !!(data && (data.billing === 'paddle' || data.billing === 'stripe'));
     var pending = !!(u.request && u.request.status === 'pending');
     var canEmail = !!(data && data.emailProvider === 'resend');
     var requested = pending ? planName(u.request.plan) : '';
-var proM = KB.plan('pro-monthly'), proY = KB.plan('pro-yearly'), clubP = KB.plan('club-monthly');
-var priceRows = '<div class="acct-rows"><div><span>Pro</span><b>' + euro(proM.amount) + '/' + proM.interval + '</b></div><div><span>Pro annual</span><b>' + euro(proY.amount) + '/' + proY.interval + '</b></div><div><span>Club</span><b>' + euro(clubP.amount) + '/' + clubP.interval + '</b></div></div>';
+    var demoUsed = !!(u.demoUsed || sub.plan === 'demo');
+    var demoEnded = demoUsed && !sub.active;
+    var demoAvailable = !demoUsed && data.demoAvailable !== false;
+    var proM = KB.plan('pro-monthly'), proY = KB.plan('pro-yearly'), clubP = KB.plan('club-monthly');
+    var priceRows = '<div class="acct-rows"><div><span>Pro</span><b>' + euro(proM.amount) + '/' + proM.interval + '</b></div><div><span>Pro annual</span><b>' + euro(proY.amount) + '/' + proY.interval + '</b></div><div><span>Club</span><b>' + euro(clubP.amount) + '/' + clubP.interval + '</b></div></div>';
+    var demoCard = demoAvailable ? '<div class="acct-card"><div class="acct-card-top"><div class="eyebrow no-rule">Demo access</div><span class="badge">7 days free</span></div><h3>Ask for a demo.</h3><p class="acct-muted">Try the full workbench free for 7 days. No card, no approval. When the demo ends, the plans appear here so you can choose one to continue.</p><form id="demoForm" class="acct-form"><input id="demoName" type="text" autocomplete="name" placeholder="Your name (optional)"><button class="btn btn-brand" type="submit">Ask for a demo</button></form><p class="fine" id="demoMsg">Automatic access. One 7-day demo per account.</p></div>' : '';
     return '<div class="page-head acct-head"><div class="shell">' + crumb('Account') +
-      '<div class="acct-hero"><div><div class="eyebrow">Member account</div><h1>' + (pending ? 'Your account is ready.' : 'The workbench is one plan away.') + '</h1><p class="lab-lede">' + (pending ? 'Your ' + U.esc(requested) + ' plan request is saved on this browser. No email is needed; the workbench opens automatically.' : canEmail ? 'There is no active membership on this browser. Choose a plan to open the analysis, or sign in with the email you used at checkout.' : 'There is no active membership on this browser. Choose a plan and the full workbench opens immediately during the test phase. No charge. Your account stays signed in here.') + '</p></div>' +
-      '<div class="acct-seal ' + (pending ? 'is-pending' : 'is-off') + '"><span class="status-dot"></span><b>' + (pending ? requested + ' saved' : 'No active plan') + '</b><small>' + (pending ? 'Opening automatically' : 'Locked') + '</small></div></div></div></div>' +
+      '<div class="acct-hero"><div><div class="eyebrow">Member account</div><h1>' + (demoEnded ? 'Your 7-day demo has ended.' : pending ? 'Your account is ready.' : 'The workbench is one plan away.') + '</h1><p class="lab-lede">' + (demoEnded ? 'Your free demo is closed. Choose one of the plans below to reopen the full workbench.' : pending ? 'Your ' + U.esc(requested) + ' plan request is saved on this browser. No email is needed; the workbench opens automatically.' : canEmail ? 'There is no active membership on this browser. Choose a plan to open the analysis, ask for a 7-day demo, or sign in with the email you used at checkout.' : 'There is no active membership on this browser. Choose a plan, ask for a 7-day demo, and the full workbench opens immediately. No charge. Your account stays signed in here.') + '</p></div>' +
+      '<div class="acct-seal ' + (pending ? 'is-pending' : 'is-off') + '"><span class="status-dot"></span><b>' + (demoEnded ? 'Demo ended' : pending ? requested + ' saved' : 'No active plan') + '</b><small>' + (demoEnded ? 'Choose a plan' : pending ? 'Opening automatically' : 'Locked') + '</small></div></div></div></div>' +
       '<div class="shell acct-body"><div class="acct-grid">' +
-      '<div class="acct-card acct-plan"><div class="eyebrow no-rule">Membership</div><h3>' + (pending ? 'Access is being prepared.' : 'Unlock the workbench.') + '</h3><p class="acct-muted">' + (pending ? 'Your account and plan are saved. Access opens automatically on this browser; there is no approval queue.' : 'One plan opens the full player database, live match layer, AI Scout, Intelligence Lab, shortlists and reports. It opens immediately during the test phase. No charge.') + '</p>' + priceRows + '<div class="acct-actions"><a class="btn btn-brand" href="#/pricing">' + (pending ? 'Review plans' : (payment ? 'Choose a plan' : (liveBilling ? 'View plans' : 'View plans'))) + '</a>' + (pending ? '<button class="btn" id="acctRefresh" type="button">Check status</button>' : '<a class="btn" href="#/apps">Mobile beta</a>') + '</div><p class="fine">' + (pending ? 'No email is sent. Your account is already signed in here.' : canEmail ? 'Already paid? Use the sign-in link on the right with your checkout email.' : 'Choose a plan to open the workbench. No card and no email are required during the test phase.') + '</p></div>' +
-      '<div class="acct-card"><div class="eyebrow no-rule">Current browser</div><h3>' + U.esc(u.email || 'No email linked yet') + '</h3><div class="acct-rows"><div><span>Status</span><b>' + (pending ? 'Opening automatically' : 'Not active') + '</b></div>' + (pending ? '<div><span>Plan</span><b>' + U.esc(requested) + '</b></div>' : '') + '<div><span>Account ID</span><b class="mono">' + U.esc(String(u.id || '').slice(0, 12)) + '</b></div></div><p class="acct-muted">' + (pending ? 'This account is tied to this browser. No email delivery or manual approval is required.' : canEmail ? 'If your payment used another browser, sign in with that email below. We will reconnect this browser to the membership.' : 'This account is tied to this browser. No email delivery is configured; choose a plan to continue.') + '</p></div>' +
+      '<div class="acct-card acct-plan"><div class="eyebrow no-rule">Membership</div><h3>' + (demoEnded ? 'Choose a plan to continue.' : pending ? 'Access is being prepared.' : 'Unlock the workbench.') + '</h3><p class="acct-muted">' + (demoEnded ? 'Your 7-day demo has ended. The plans already available on Kestrel are below; choose one to reopen the workbench.' : pending ? 'Your account and plan are saved. Access opens automatically on this browser; there is no approval queue.' : 'One plan opens the full player database, live match layer, AI Scout, Intelligence Lab, shortlists and reports. It opens immediately during the test phase. No charge. Or ask for a free 7-day demo first.') + '</p>' + priceRows + '<div class="acct-actions"><a class="btn btn-brand" href="#/pricing">' + (demoEnded ? 'Choose a plan' : pending ? 'Review plans' : (payment ? 'Choose a plan' : 'View plans')) + '</a>' + (pending ? '<button class="btn" id="acctRefresh" type="button">Check status</button>' : '<a class="btn" href="#/apps">Mobile beta</a>') + '</div><p class="fine">' + (demoEnded ? 'Your demo is over. Pick any plan to continue.' : pending ? 'No email is sent. Your account is already signed in here.' : canEmail ? 'Already paid? Use the sign-in link on the right with your checkout email.' : 'Choose a plan to open the workbench. No card and no email are required during the test phase.') + '</p></div>' +
+      demoCard +
+      '<div class="acct-card"><div class="eyebrow no-rule">Current browser</div><h3>' + U.esc(u.email || 'No email linked yet') + '</h3><div class="acct-rows"><div><span>Status</span><b>' + (demoEnded ? 'Demo ended' : pending ? 'Opening automatically' : 'Not active') + '</b></div>' + (pending ? '<div><span>Plan</span><b>' + U.esc(requested) + '</b></div>' : '') + '<div><span>Account ID</span><b class="mono">' + U.esc(String(u.id || '').slice(0, 12)) + '</b></div></div><p class="acct-muted">' + (demoEnded ? 'The demo closed automatically after 7 days. Your account remains here; choose a plan when you are ready.' : pending ? 'This account is tied to this browser. No email delivery or manual approval is required.' : canEmail ? 'If your payment used another browser, sign in with that email below. We will reconnect this browser to the membership.' : 'This account is tied to this browser. No email delivery is configured; choose a plan to continue.') + '</p></div>' +
       founderCard(data) +
- signInCard(data) +
+      signInCard(data) +
       '<div class="acct-card acct-quiet"><div class="eyebrow no-rule">Private beta</div><h3>Waiting for a mobile build?</h3><p class="acct-muted">The beta list is separate from paid web access. Join it to receive a direct TestFlight or Google Play link.</p><a class="btn" href="#/apps">Join the beta</a></div>' +
       '</div></div>';
   }
@@ -83,6 +96,23 @@ var priceRows = '<div class="acct-rows"><div><span>Pro</span><b>' + euro(proM.am
           if (msg) msg.innerHTML = '<b style="color:var(--brand)">Check your inbox.</b> ' + U.esc(d.message || 'The link is on its way.');
           U.toast('Sign-in link requested');
         }).catch(function (err) { if (msg) msg.innerHTML = '<span style="color:var(--coral)">' + U.esc(err.message) + '</span>'; });
+    });
+    var demoForm = U.$('#demoForm');
+    if (demoForm) demoForm.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var btn = demoForm.querySelector('button');
+      var msg = U.$('#demoMsg');
+      btn.disabled = true; btn.textContent = 'Opening…';
+      fetch('/api/demo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: (U.$('#demoName') || {}).value || '' }) })
+        .then(function (r) { return r.json(); }).then(function (d) {
+          if (!d.ok) throw new Error(d.error || 'Could not start the demo');
+          KB.apply(d);
+          U.toast('Demo active — 7 days free');
+          if (global.KAPP) global.KAPP.render();
+        }).catch(function (err) {
+          btn.disabled = false; btn.textContent = 'Ask for a demo';
+          if (msg) msg.innerHTML = '<span style="color:var(--coral)">' + U.esc(err.message) + '</span>';
+        });
     });
     var founderForm = U.$('#founderForm');
 if (founderForm) founderForm.addEventListener('submit', function (e) {

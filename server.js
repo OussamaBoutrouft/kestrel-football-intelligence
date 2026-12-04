@@ -159,6 +159,7 @@ function adminCookieName(req) { return requestIsSecure(req) ? '__Host-kestrel_op
 const RESEND_KEY = process.env.RESEND_API_KEY || '';
 const PUBLIC_BASE = (process.env.PUBLIC_URL || '').replace(/\/$/, '');
 const BETA_SEATS = 500;
+const DEMO_DAYS = 7;
 
 const PLANS = {
   'pro-monthly': { id: 'pro-monthly', name: 'Pro', amount: 19, currency: 'EUR', interval: 'month', days: 30, label: 'Pro monthly' },
@@ -377,7 +378,7 @@ return {
 granted: granted,
 source: granted ? (paid ? 'paddle' : 'local') : 'none',
 status: granted ? (paid ? paid.reason : 'active') : (paid ? paid.reason : 'none'),
-plan: paid && granted ? (view.plan || '') : '',
+plan: granted ? (view.plan || '') : '',
 subscriptionId: paid ? paid.subscriptionId : '',
 cancelAtPeriodEnd: !!(view && view.cancelAtPeriodEnd),
 endsAt: view ? view.endsAt : null
@@ -605,10 +606,10 @@ function subView(user) {
   const now = Date.now();
   const end = Number(s.status === 'active' ? (s.renewsAt || s.endsAt || 0) : (s.endsAt || 0));
   const active = s.status === 'active' && end > now;
-  const trial = false;
+  const demo = s.plan === 'demo';
   return {
     status: active ? 'active' : 'inactive',
-    plan: s.plan || 'none', active, trial, expired: !active,
+    plan: s.plan || 'none', active, demo, expired: !active,
     daysLeft: Math.max(0, Math.ceil((end - now) / 86400000)),
     startedAt: s.startedAt || null, endsAt: end || null,
     cancelAtPeriodEnd: !!s.cancelAtPeriodEnd
@@ -621,8 +622,10 @@ function mePayload(user) {
     paymentLink: String(ops.paymentLink || process.env.KESTREL_PAYMENT_LINK || ''),
     founderConfigured: !!OWNER_CODE,
  emailProvider: RESEND_KEY ? 'resend' : 'unconfigured',
-    user: { id: user.id, name: user.name, email: user.email, country: user.country || '', request: user.request || null },
+    user: { id: user.id, name: user.name, email: user.email, country: user.country || '', request: user.request || null, demoUsed: !!user.demoUsedAt },
     founderPlan: FOUNDER_PLAN,
+    demoDays: DEMO_DAYS,
+    demoAvailable: !subView(user).active && !user.demoUsedAt,
  canCreateCompetitions: canCreateCompetitions(user),
  competitions: competitionRows(user),
  subscription: Object.assign(subView(user), { access: accessPayload(user) }), plans: PLAN_LIST
@@ -1022,6 +1025,7 @@ const confirmAttempts = new Map();
 const accountAttempts = new Map();
 const competitionAttempts = new Map();
 const authAttempts = new Map();
+const demoAttempts = new Map();
 function rateLimit(map, key, max, windowMs) {
   const now = Date.now();
   const previous = (map.get(key) || []).filter(function (t) { return now - t < windowMs; });
@@ -1693,6 +1697,7 @@ if (!process.env.STRIPE_SECRET_KEY) {
     const user = ensureUser(req, res);
     const s = user.subscription || {};
     if (s.plan === 'founder') return sendJson(res, 400, { ok: false, error: 'Founder access is lifetime and does not need to be cancelled.' });
+    if (s.plan === 'demo') return sendJson(res, 400, { ok: false, error: 'The demo ends automatically after 7 days. Choose a plan to continue.' });
  if (s.status === 'active' && PADDLE_READY && s.paddleSubscription) {
 try {
 await paddleCall('POST', '/subscriptions/' + encodeURIComponent(s.paddleSubscription) + '/cancel', { effective_from: 'next_billing_period' });
@@ -1840,6 +1845,26 @@ return sendJson(res, 200, { ok: true, competitions: competitionRows(user) });
 } catch (e) {
 return sendJson(res, 400, { ok: false, error: 'Could not delete the competition' });
 }
+}
+if (url.pathname === '/api/demo' && req.method === 'POST') {
+  if (rateLimit(demoAttempts, 'demo:' + requestIp(req), 6, 3600000)) return sendJson(res, 429, { ok: false, error: 'Too many demo requests. Try again later.' });
+  try {
+    const user = ensureUser(req, res);
+    if (subView(user).active) return sendJson(res, 409, { ok: false, error: 'Your account already has access.' });
+    if (user.demoUsedAt || (user.subscription && user.subscription.plan === 'demo')) return sendJson(res, 409, { ok: false, error: 'The 7-day demo has already been used on this account. Choose a plan to continue.' });
+    const body = await readBody(req);
+    if (body.name && !user.name) user.name = cleanText(body.name, 80);
+    if (!user.country) user.country = countryOf(req);
+    const now = Date.now();
+    user.demoUsedAt = now;
+    user.subscription = { status: 'active', plan: 'demo', startedAt: now, renewsAt: now + DEMO_DAYS * 86400000, endsAt: now + DEMO_DAYS * 86400000, grantedBy: 'demo', demo: true, cancelAtPeriodEnd: false };
+    user.request = null;
+    user.requestedPlan = '';
+    saveJson(SUBS_FILE, subs);
+    return sendJson(res, 200, Object.assign(mePayload(user), { demoStarted: true }));
+  } catch (e) {
+    return sendJson(res, 400, { ok: false, error: e.message || 'Could not start the demo' });
+  }
 }
 if (url.pathname === '/api/access-request' && req.method === 'POST') {
     try {

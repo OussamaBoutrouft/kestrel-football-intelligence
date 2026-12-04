@@ -22,7 +22,7 @@
     if (!code || !/^[A-Z]{2}$/.test(code)) return '·';
     return String.fromCodePoint.apply(null, code.split('').map(function (c) { return 127397 + c.charCodeAt(0); }));
   }
-  function planName(id) { return id && id.indexOf('club') === 0 ? 'Club' : 'Pro'; }
+  function planName(id) { return id === 'demo' ? 'Demo' : id === 'founder' ? 'Founder' : id && id.indexOf('club') === 0 ? 'Club' : 'Pro'; }
   function statusBadge(status) {
     var label = status === 'sent' ? 'Sent' : status === 'failed' ? 'Failed' : status === 'joined' ? 'Joined' : status === 'invited' ? 'Invited' : status === 'queued' ? 'Queued' : 'New';
     return '<span class="ops-state is-' + esc(status) + '"><i></i>' + label + '</span>';

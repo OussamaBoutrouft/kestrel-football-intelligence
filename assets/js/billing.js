@@ -37,7 +37,7 @@ if (KB.paintPricing) KB.paintPricing();
     if (btn) {
       btn.classList.remove('is-trial', 'is-active', 'is-expired');
       btn.classList.add(s.active ? 'is-active' : 'is-expired');
-      if (label) label.textContent = s.active ? (s.plan && s.plan.indexOf('club') === 0 ? 'Club' : 'Pro') : (pending ? 'Saved' : 'Membership');
+      if (label) label.textContent = s.active ? (s.plan === 'demo' ? 'Demo' : s.plan && s.plan.indexOf('club') === 0 ? 'Club' : 'Pro') : (pending ? 'Saved' : 'Membership');
       btn.title = s.active ? 'Membership active — open your account' : 'Unlock the Kestrel workbench';
     }
     btn && btn.setAttribute('aria-label', (s.active ? 'Membership active' : 'Membership options') + ' — open account');
