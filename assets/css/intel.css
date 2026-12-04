@@ -372,6 +372,11 @@
 .acct-seal.is-pending b { color: var(--gold); }
 .acct-seal.is-pending .status-dot { background: var(--gold); box-shadow: 0 0 0 4px color-mix(in srgb, var(--gold) 14%, transparent); }
 .acct-body { padding-top: 30px; padding-bottom: 90px; }
+.acct-demo { margin-bottom: 14px; border-color: var(--brand-line); background: linear-gradient(120deg, var(--brand-soft), transparent 58%), var(--surface); }
+.acct-demo .acct-card-top { align-items: flex-start; }
+.acct-demo h3 { margin-top: 8px; }
+.acct-demo .acct-actions { align-items: center; margin-top: 14px; }
+.acct-demo .fine { margin: 0; }
 .acct-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .acct-card { padding: 22px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); box-shadow: var(--shadow-card); }
 .acct-card h3 { margin: 12px 0 8px; font-family: var(--font-display); font-size: 23px; letter-spacing: -.045em; line-height: 1.08; overflow-wrap: anywhere; }
