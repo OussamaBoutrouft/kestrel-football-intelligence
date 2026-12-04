@@ -7,6 +7,9 @@
   var KV = global.KV = global.KV || {};
 
   function pickSpotlight() {
+    var editorial = KD.players.filter(function (p) { return p.spotlight; })
+      .sort(function (a, b) { return a.spotlight - b.spotlight; }).slice(0, 3);
+    if (editorial.length === 3) return editorial;
     var seen = {};
     var out = [];
     var pool = KD.players.filter(function (p) { return p.min >= 600; });
@@ -60,19 +63,19 @@
     /* ---------------- hero ---------------- */
     html += '<section class="hero"><div class="shell"><div class="hero-inner">' +
       '<div class="hero-copy">' +
-      '<div class="eyebrow">Season ' + U.esc(KD.leagues[0] ? KD.leagues[0].season : '2026/27') + ' · ' + KD.leagues.length + ' competitions</div>' +
-      '<h1 class="hero-title">The next edge is <em>already</em><br>on the pitch.</h1>' +
-      '<p class="hero-sub">Kestrel compresses ' + U.num(KD.players.length) + ' professional players into one decision surface — percentile scouting, model valuation and match probabilities, without the noise.</p>' +
+      '<div class="eyebrow">' + U.esc(U.t('home.eyebrow', { season: KD.leagues[0] ? KD.leagues[0].season : '2026/27', n: KD.leagues.length })) + '</div>' +
+      '<h1 class="hero-title">' + U.esc(U.t('home.titleA')) + ' <em>' + U.esc(U.t('home.titleEm')) + '</em><br>' + U.esc(U.t('home.titleB')) + '</h1>' +
+      '<p class="hero-sub">' + U.esc(U.t('home.sub', { n: U.num(KD.players.length) })) + '</p>' +
       '<div class="hero-actions">' +
-      '<a class="btn btn-brand btn-lg" href="#/players">Start scouting ' + U.icon('arrow', 16) + '</a>' +
-      '<a class="btn btn-ghost btn-lg" href="#/account" id="homeDemoBtn">' + U.icon('zap', 16) + ' Try 7-day demo</a>' +
-      '<a class="btn btn-ghost btn-lg" href="#/discover">' + U.icon('target', 16) + ' Discovery lab</a>' +
+      '<a class="btn btn-brand btn-lg" href="#/players">' + U.esc(U.t('home.start')) + ' ' + U.icon('arrow', 16) + '</a>' +
+      '<a class="btn btn-ghost btn-lg" href="#/account" id="homeDemoBtn">' + U.icon('zap', 16) + ' ' + U.esc(U.t('home.demo')) + '</a>' +
+      '<a class="btn btn-ghost btn-lg" href="#/discover">' + U.icon('target', 16) + ' ' + U.esc(U.t('home.discovery')) + '</a>' +
       '</div>' +
       '<div class="hero-stats">' +
-      '<div class="hero-stat"><b><span data-count="' + KD.players.length + '">0</span></b><span>Players</span></div>' +
-      '<div class="hero-stat"><b><span data-count="' + KD.leagues.length + '">0</span></b><span>Competitions</span></div>' +
-      '<div class="hero-stat"><b><span data-count="' + KD.teams.length + '">0</span></b><span>Clubs</span></div>' +
-      '<div class="hero-stat"><b><span data-count="' + (mins / 1e6).toFixed(2) + '" data-dec="2">0</span>m</b><span>Minutes logged</span></div>' +
+      '<div class="hero-stat"><b><span data-count="' + KD.players.length + '">0</span></b><span>' + U.esc(U.t('home.players')) + '</span></div>' +
+      '<div class="hero-stat"><b><span data-count="' + KD.leagues.length + '">0</span></b><span>' + U.esc(U.t('home.competitions')) + '</span></div>' +
+      '<div class="hero-stat"><b><span data-count="' + KD.teams.length + '">0</span></b><span>' + U.esc(U.t('home.clubs')) + '</span></div>' +
+      '<div class="hero-stat"><b><span data-count="' + (mins / 1e6).toFixed(2) + '" data-dec="2">0</span>m</b><span>' + U.esc(U.t('home.minutes')) + '</span></div>' +
       '</div></div>' +
 
       '<div class="hero-stage" id="stage">' +
@@ -174,7 +177,7 @@
       '</div></div></section>';
 
     return {
-      title: 'Football Intelligence',
+      title: U.t('title.home'),
       html: html,
       mount: function (root) {
         global.KM.marquee(U.$('#tickerTrack', root));

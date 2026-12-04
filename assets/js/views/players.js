@@ -91,7 +91,7 @@
       '<div class="shell" style="padding-top:24px"><div id="resBody"></div><div id="pager" class="pager"></div></div>';
 
     return {
-      title: 'Player database', html: html,
+      title: U.t('title.players'), html: html,
       mount: function (root) {
         var resBody = U.$('#resBody', root), pager = U.$('#pager', root);
         var countEl = U.$('#resCount', root), pillsEl = U.$('#fPills', root);
@@ -286,6 +286,7 @@
       ['Duels won %', pct.du, st.duel], ['Progressive actions', pct.pr, st.prog]
     ];
     var similar = KD.similar(p, 5);
+    var cohort = VIZ && VIZ.playerCohort ? VIZ.playerCohort(p) : [p];
     var mv = (p.mv || []).map(function (v) { return v > 1000 ? v / 1000 : v; });
     var contract = p.contract || '';
     var contractYears = contract ? ((new Date(contract) - new Date()) / (365.25 * 24 * 3600 * 1000)) : null;
@@ -356,9 +357,7 @@
       '</div>' +
 
       '<div style="display:flex;flex-direction:column;gap:var(--gap)">' +
-      '<div class="card" data-reveal style="--i:1"><div class="card-head"><h3>Shape of the player</h3><span class="badge">Percentile</span></div>' +
-      '<div class="radar-wrap" style="padding:10px"><canvas id="radar"></canvas></div>' +
-      '<div style="display:flex;gap:16px;padding:0 18px 16px;font-size:10px;color:var(--muted)"><span style="display:flex;align-items:center;gap:6px"><i style="width:8px;height:8px;border-radius:2px;background:var(--brand)"></i> ' + U.esc(p.n) + '</span><span style="display:flex;align-items:center;gap:6px"><i style="width:8px;height:8px;border-radius:2px;background:var(--muted-2)"></i> Position median</span></div></div>' +
+      (VIZ ? VIZ.radarCard(p, cohort) : '') +
 
       (mv.length ? '<div class="card" data-reveal style="--i:2"><div class="card-head"><h3>Market value path</h3><span class="badge">6 snapshots</span></div><div style="padding:14px 16px 6px;height:170px"><canvas id="mvChart"></canvas></div>' +
         '<div style="display:flex;justify-content:space-between;padding:0 18px 16px;font-size:10px;color:var(--muted)"><span>6 months ago</span><span>Now · ' + U.money(mv[mv.length - 1]) + '</span></div></div>' : '') +
@@ -380,19 +379,16 @@
           '<span class="match">' + s.match + '%</span></a>';
       }).join('') + '</div></div>' +
       '</div></div></div>' +
+      (VIZ ? '<div class="shell kx-shell">' + VIZ.phaseSection(p) + '</div>' : '') +
       (VIZ ? '<div class="shell kv-deep-shell">' + VIZ.playerDive(p) + '</div>' : '');
 
     return {
       title: p.n, html: html,
       mount: function (root) {
-        global.KChart.radar(U.$('#radar', root), {
-          axes: axes.map(function (a) { return a[0]; }),
-          series: [
-            { values: axes.map(function (a) { return a[1] || 0; }), color: 'brand' },
-            { values: axes.map(function () { return 50; }), color: 'muted', fill: false }
-          ],
-          max: 100
-        });
+        if (VIZ) {
+          VIZ.mountRadar(root, p, cohort);
+          VIZ.mountPhase(root);
+        }
         if (mv.length) {
           global.KChart.line(U.$('#mvChart', root), {
             series: [{ data: mv, color: 'brand' }],

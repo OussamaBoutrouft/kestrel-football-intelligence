@@ -612,6 +612,10 @@ body.ops-mode::before { opacity: .55; }
 .acct-founder[open] summary { margin-bottom: 12px; }
 .acct-founder .acct-form { flex-wrap: wrap; }
 .acct-founder .acct-form input { flex: 1 1 170px; min-width: 0; }
+.acct-profile-edit summary { cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 12px; list-style: none; }
+.acct-profile-edit summary::-webkit-details-marker { display: none; }
+.acct-profile-edit summary b { font-size: 15px; letter-spacing: -.02em; }
+.acct-profile-edit[open] summary { margin-bottom: 12px; }
 .comp-workspace-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, .75fr); gap: 16px; align-items: start; }
 .comp-list { display: grid; gap: 10px; margin-top: 14px; }
 .comp-item { border: 1px solid var(--line); border-radius: 12px; padding: 13px 14px; display: flex; justify-content: space-between; gap: 12px; align-items: center; }

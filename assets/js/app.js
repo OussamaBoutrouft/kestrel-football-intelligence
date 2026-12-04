@@ -112,7 +112,8 @@
     });
     U.$('#toolsDrop') && U.$('#toolsDrop').classList.remove('open');
 
-    document.title = (mod.title || TITLES[r.key] || 'Kestrel') + ' — Kestrel';
+    var titleKeys = { home: 'title.home', competitions: 'title.competitions', players: 'title.players', player: 'title.player', account: 'title.account', pricing: 'title.pricing' };
+    document.title = (mod.title || (titleKeys[r.key] ? U.t(titleKeys[r.key]) : TITLES[r.key]) || 'Kestrel') + ' — Kestrel';
     document.body.classList.toggle('ops-mode', r.key === 'ops');
     App.current = r.key;
     if (r.key !== 'ops' && r.key !== 'account' && global.fetch) {
@@ -141,8 +142,10 @@
       (function next() {
         if (i >= files.length) return resolve();
         var s = document.createElement('script');
-        s.src = 'assets/js/data/' + files[i] + (/\.js$/.test(files[i]) ? '' : '.js') +
-          (dataVersion ? '?v=' + encodeURIComponent(dataVersion) : '');
+        var suffix = files[i] === 'global.js'
+          ? '?v=global4'
+          : (dataVersion ? '?v=' + encodeURIComponent(dataVersion) : '');
+        s.src = 'assets/js/data/' + files[i] + (/\.js$/.test(files[i]) ? '' : '.js') + suffix;
         s.async = false;
         s.onload = s.onerror = function () { i++; progress(i / files.length); next(); };
         document.head.appendChild(s);
@@ -168,33 +171,33 @@
 
   /* ---------------- navigation ---------------- */
   var MENU = [
-    { grp: 'Explore' },
-    { href: '#/', label: 'Home' },
-    { href: '#/competitions', label: 'Competitions' },
-    { href: '#/players', label: 'Player database' },
-    { href: '#/discover', label: 'Discovery lab' },
-    { href: '#/predictions', label: 'Match predictions' },
-    { href: '#/live', label: 'Live centre' },
-    { grp: 'Workbench' },
-    { href: '#/analytics', label: 'Intelligence lab' },
-    { href: '#/ai', label: 'AI Scout' },
-    { href: '#/trends', label: 'Match trends' },
-    { href: '#/shortlist', label: 'Shortlists' },
-    { href: '#/builder', label: 'XI builder' },
-    { href: '#/reports', label: 'Scout reports' },
-    { href: '#/copilot', label: 'Scout copilot' },
-    { grp: 'Membership' },
-    { href: '#/pricing', label: 'Plans & pricing' },
-    { href: '#/account', label: 'My account' },
-    { href: '#/apps', label: 'Kestrel mobile' }
+    { grp: 'nav.groupExplore' },
+    { href: '#/', label: 'nav.home' },
+    { href: '#/competitions', label: 'nav.competitions' },
+    { href: '#/players', label: 'nav.players' },
+    { href: '#/discover', label: 'nav.discovery' },
+    { href: '#/predictions', label: 'nav.predictions' },
+    { href: '#/live', label: 'nav.live' },
+    { grp: 'nav.groupWorkbench' },
+    { href: '#/analytics', label: 'nav.analytics' },
+    { href: '#/ai', label: 'nav.ai' },
+    { href: '#/trends', label: 'nav.trends' },
+    { href: '#/shortlist', label: 'nav.shortlist' },
+    { href: '#/builder', label: 'nav.builder' },
+    { href: '#/reports', label: 'nav.reports' },
+    { href: '#/copilot', label: 'nav.copilot' },
+    { grp: 'nav.groupMembership' },
+    { href: '#/pricing', label: 'nav.pricing' },
+    { href: '#/account', label: 'nav.myAccount' },
+    { href: '#/apps', label: 'nav.mobile' }
   ];
 
   function initNav() {
     var mnav = U.$('#mnavLinks');
     if (mnav) {
       mnav.innerHTML = MENU.map(function (m) {
-        if (m.grp) return '<div class="grp">' + m.grp + '</div>';
-        return '<a href="' + m.href + '" data-route="' + (m.href === '#/' ? 'home' : '') + '">' + m.label + '</a>';
+        if (m.grp) return '<div class="grp">' + U.esc(U.t(m.grp)) + '</div>';
+        return '<a href="' + m.href + '" data-route="' + (m.href === '#/' ? 'home' : '') + '">' + U.esc(U.t(m.label)) + '</a>';
       }).join('');
 
       U.$$('#mnav [data-route]').forEach(function (a) {

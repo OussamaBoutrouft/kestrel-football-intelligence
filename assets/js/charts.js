@@ -77,84 +77,216 @@
     var series = opts.series || [];
     var max = opts.max || 100;
     var labels = opts.labels !== false;
+    var crest = opts.style === 'crest';
+    var showValues = !!opts.showValues;
+    var logoRec = null;
+    if (opts.centerLogo) {
+      logoRec = { img: new Image(), ready: false, failed: false };
+      logoRec.img.onload = function () { logoRec.ready = true; draw(1); };
+      logoRec.img.onerror = function () { logoRec.failed = true; draw(1); };
+      logoRec.img.src = opts.centerLogo;
+    }
 
     function draw(progress) {
       var T = theme();
       var p = prep(canvas);
       var ctx = p.ctx, w = p.w, h = p.h;
       var cx = w / 2, cy = h / 2 + (labels ? 4 : 0);
-      var R = Math.min(w, h) * 0.34;
+      var R = Math.min(w, h) * (crest ? 0.32 : 0.34);
       var n = axes.length;
       if (!n) return;
       var step = (Math.PI * 2) / n;
+      var i, a, rr, x, y, s, ang, l, al, lx, ly, txt;
+
+      ctx.save();
+      // outer crest ring
+      if (crest) {
+        ctx.beginPath();
+        ctx.arc(cx, cy, R + 21, 0, Math.PI * 2);
+        ctx.strokeStyle = T.line;
+        ctx.lineWidth = 1;
+        ctx.setLineDash([2, 6]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        for (var tick = 0; tick < 48; tick++) {
+          var ta = (Math.PI * 2 / 48) * tick;
+          var inner = R + (tick % 4 === 0 ? 26 : 24);
+          ctx.beginPath();
+          ctx.moveTo(cx + Math.cos(ta) * inner, cy + Math.sin(ta) * inner);
+          ctx.lineTo(cx + Math.cos(ta) * (inner + (tick % 4 === 0 ? 5 : 2)), cy + Math.sin(ta) * (inner + (tick % 4 === 0 ? 5 : 2)));
+          ctx.strokeStyle = tick % 4 === 0 ? withAlpha(T.brand, 0.34) : T.line;
+          ctx.stroke();
+        }
+      }
 
       // rings
-      for (var r = 1; r <= 4; r++) {
+      for (var r = 4; r >= 1; r--) {
         ctx.beginPath();
-        for (var i = 0; i < n; i++) {
-          var a = -Math.PI / 2 + step * i;
-          var rr = (R * r) / 4;
-          var x = cx + Math.cos(a) * rr, y = cy + Math.sin(a) * rr;
+        for (i = 0; i < n; i++) {
+          a = -Math.PI / 2 + step * i;
+          rr = (R * r) / 4;
+          x = cx + Math.cos(a) * rr; y = cy + Math.sin(a) * rr;
           i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
         }
         ctx.closePath();
-        ctx.strokeStyle = r === 4 ? T.lineStrong : T.line;
-        ctx.lineWidth = 1;
+        if (crest) {
+          ctx.fillStyle = r % 2 === 0 ? 'rgba(255,255,255,.018)' : 'rgba(255,255,255,.008)';
+          ctx.fill();
+        }
+        ctx.strokeStyle = r === 4 ? withAlpha(T.brand, 0.32) : T.line;
+        ctx.lineWidth = r === 4 ? 1.25 : 0.85;
         ctx.stroke();
       }
+
       // spokes
-      for (var s = 0; s < n; s++) {
-        var ang = -Math.PI / 2 + step * s;
+      for (s = 0; s < n; s++) {
+        ang = -Math.PI / 2 + step * s;
         ctx.beginPath();
         ctx.moveTo(cx, cy);
         ctx.lineTo(cx + Math.cos(ang) * R, cy + Math.sin(ang) * R);
-        ctx.strokeStyle = T.line;
+        ctx.strokeStyle = crest ? withAlpha(T.text, 0.1) : T.line;
+        ctx.lineWidth = 0.8;
+        ctx.setLineDash(crest ? [2, 5] : []);
         ctx.stroke();
       }
+      ctx.setLineDash([]);
+
       // series
-      series.forEach(function (ser) {
+      series.forEach(function (ser, si) {
         var col = T[ser.color] || ser.color || T.brand;
         var pts = [];
         for (var i2 = 0; i2 < n; i2++) {
           var a2 = -Math.PI / 2 + step * i2;
-          var v = Math.max(0, Math.min(max, (ser.values[i2] || 0))) / max;
+          var raw = Number(ser.values[i2]);
+          var v = Math.max(0, Math.min(max, isFinite(raw) ? raw : 0)) / max;
           var rad = R * v * progress;
           pts.push([cx + Math.cos(a2) * rad, cy + Math.sin(a2) * rad]);
         }
         ctx.beginPath();
         pts.forEach(function (pt, i3) { i3 ? ctx.lineTo(pt[0], pt[1]) : ctx.moveTo(pt[0], pt[1]); });
         ctx.closePath();
-        var grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, R);
-        grad.addColorStop(0, withAlpha(col, 0.26 * (ser.fill === false ? 0 : 1)));
-        grad.addColorStop(1, withAlpha(col, 0.06));
-        ctx.fillStyle = grad;
-        ctx.fill();
+        if (ser.fill !== false) {
+          var grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, R);
+          grad.addColorStop(0, withAlpha(col, crest ? 0.32 : 0.26));
+          grad.addColorStop(0.72, withAlpha(col, crest ? 0.1 : 0.06));
+          grad.addColorStop(1, withAlpha(col, 0.025));
+          ctx.fillStyle = grad;
+          ctx.fill();
+        }
+        ctx.save();
+        if (crest && si === 0) {
+          ctx.shadowColor = withAlpha(col, 0.32);
+          ctx.shadowBlur = 13;
+        }
         ctx.strokeStyle = col;
-        ctx.lineWidth = 1.8;
+        ctx.lineWidth = ser.width || (crest ? 2.1 : 1.8);
+        ctx.setLineDash(ser.dashed ? [3, 4] : []);
         ctx.stroke();
-        if (series.length <= 2) {
+        ctx.restore();
+        if (series.length <= 2 && ser.fill !== false) {
           pts.forEach(function (pt) {
             ctx.beginPath();
-            ctx.arc(pt[0], pt[1], 2.6, 0, Math.PI * 2);
+            ctx.arc(pt[0], pt[1], crest ? 3 : 2.6, 0, Math.PI * 2);
+            ctx.fillStyle = T.surface;
+            ctx.fill();
+            ctx.beginPath();
+            ctx.arc(pt[0], pt[1], crest ? 1.6 : 1.1, 0, Math.PI * 2);
             ctx.fillStyle = col;
             ctx.fill();
           });
         }
       });
+
       // labels
       if (labels) {
-        ctx.font = '500 9px ' + T.font;
-        ctx.fillStyle = T.muted;
-        ctx.textAlign = 'center';
+        ctx.font = (crest ? '600 9px ' : '500 9px ') + T.font;
+        ctx.fillStyle = crest ? T.text : T.muted;
         ctx.textBaseline = 'middle';
-        for (var l = 0; l < n; l++) {
-          var al = -Math.PI / 2 + step * l;
-          var lx = cx + Math.cos(al) * (R + 18);
-          var ly = cy + Math.sin(al) * (R + 16);
-          var txt = (axes[l] || '').toUpperCase();
+        for (l = 0; l < n; l++) {
+          al = -Math.PI / 2 + step * l;
+          lx = cx + Math.cos(al) * (R + (crest ? 25 : 18));
+          ly = cy + Math.sin(al) * (R + (crest ? 24 : 16));
+          var cos = Math.cos(al);
+          ctx.textAlign = Math.abs(cos) < 0.22 ? 'center' : cos > 0 ? 'left' : 'right';
+          txt = (axes[l] || '').toUpperCase();
+          if (crest) {
+            var tw = ctx.measureText(txt).width;
+            var bx = ctx.textAlign === 'center' ? lx - tw / 2 - 4 : ctx.textAlign === 'right' ? lx - tw - 8 : lx - 4;
+            roundRect(ctx, bx, ly - 8, tw + 8, 16, 5);
+            ctx.fillStyle = withAlpha(T.surface, 0.86);
+            ctx.fill();
+            ctx.strokeStyle = T.line;
+            ctx.lineWidth = 0.7;
+            ctx.stroke();
+            ctx.fillStyle = T.text;
+          }
           ctx.fillText(txt, lx, ly);
         }
       }
+
+      // values at the points
+      if (showValues && series[0]) {
+        var first = series[0];
+        ctx.font = '600 9px ' + T.font;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        for (var vi = 0; vi < n; vi++) {
+          var va = -Math.PI / 2 + step * vi;
+          var vv = Number(first.values[vi]);
+          if (!isFinite(vv)) continue;
+          var vr = R * (Math.max(0, Math.min(max, vv)) / max) * progress;
+          var vx = cx + Math.cos(va) * (vr + 11);
+          var vy = cy + Math.sin(va) * (vr + 11);
+          ctx.beginPath();
+          ctx.arc(vx, vy, 7.5, 0, Math.PI * 2);
+          ctx.fillStyle = withAlpha(T.surface, 0.92);
+          ctx.fill();
+          ctx.strokeStyle = withAlpha(T.brand, 0.32);
+          ctx.lineWidth = 0.7;
+          ctx.stroke();
+          ctx.fillStyle = T.brand;
+          ctx.fillText(String(Math.round(vv)), vx, vy + 0.5);
+        }
+      }
+
+      // central crest
+      if (crest) {
+        var cs = opts.centerLogoSize || Math.min(76, R * 0.56);
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(cx, cy, cs / 2 + 8, 0, Math.PI * 2);
+        ctx.fillStyle = withAlpha(T.surface, 0.94);
+        ctx.fill();
+        ctx.strokeStyle = withAlpha(T.brand, 0.3);
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(cx, cy, cs / 2 + 4, 0, Math.PI * 2);
+        ctx.strokeStyle = T.line;
+        ctx.setLineDash([2, 3]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.arc(cx, cy, cs / 2, 0, Math.PI * 2);
+        ctx.clip();
+        ctx.fillStyle = T.surface;
+        ctx.fillRect(cx - cs / 2, cy - cs / 2, cs, cs);
+        if (logoRec && logoRec.ready && !logoRec.failed) {
+          var iw = logoRec.img.width, ih = logoRec.img.height;
+          var fit = Math.min((cs * 0.72) / iw, (cs * 0.72) / ih);
+          var dw = iw * fit, dh = ih * fit;
+          ctx.drawImage(logoRec.img, cx - dw / 2, cy - dh / 2, dw, dh);
+        } else {
+          var initials = String(opts.centerLogoText || 'K').slice(0, 3).toUpperCase();
+          ctx.fillStyle = T.brand;
+          ctx.font = '700 ' + Math.round(cs * 0.28) + 'px ' + T.font;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(initials, cx, cy + 1);
+        }
+        ctx.restore();
+      }
+      ctx.restore();
     }
 
     register(canvas, function () { draw(1); });
@@ -440,7 +572,10 @@
   }
 
   function roundRect(ctx, x, y, w, h, r) {
-    r = Math.min(r, h / 2, w / 2);
+    if (!isFinite(x) || !isFinite(y) || !isFinite(w) || !isFinite(h)) return;
+    if (w < 0) { x += w; w = -w; }
+    if (h < 0) { y += h; h = -h; }
+    r = Math.max(0, Math.min(r, h / 2, w / 2));
     ctx.beginPath();
     ctx.moveTo(x + r, y);
     ctx.arcTo(x + w, y, x + w, y + h, r);

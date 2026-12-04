@@ -245,7 +245,9 @@
         m.cancelAtPeriodEnd ? '<span class="ops-state is-queued"><i></i>Cancels</span>' :
         m.active ? '<span class="ops-state is-active"><i></i>Active</span>' :
         '<span class="ops-state is-queued"><i></i>Free</span>';
-      return '<tr><td><div class="ops-person"><span class="ops-init is-brand">' + esc(label.slice(0, 1).toUpperCase()) + '</span><div><b>' + esc(label) + '</b><small>' + emailText + '</small></div></div></td>' +
+      var bits = []; if (m.club) bits.push(m.club); if (m.division) bits.push(U.optionLabel('division', m.division)); if (m.role) bits.push(U.optionLabel('role', m.role));
+      var context = bits.length ? '<small class="ops-context">' + esc(bits.join(' · ')) + '</small>' : '';
+      return '<tr><td><div class="ops-person"><span class="ops-init is-brand">' + esc(label.slice(0, 1).toUpperCase()) + '</span><div><b>' + esc(label) + '</b><small>' + emailText + '</small>' + context + '</div></div></td>' +
         '<td><span class="ops-platform is-plan">' + planName(m.plan) + '</span></td><td>' + (m.country ? flag(m.country) + ' ' + esc(country(m.country)) : '<span style="color:var(--muted)">Unknown</span>') + '</td><td><span class="ops-date">' + (m.renewsAt ? date(m.renewsAt) : '—') + '</span></td><td>' + status + '</td><td><div class="ops-actions">' + (m.email ? '<button class="link-btn" data-copy="' + esc(m.email) + '">Copy</button>' : '<span class="ops-date">—</span>') + '</div></td></tr>';
     }).join('') || '<tr><td colspan="6"><div class="ops-empty">No accounts yet. A demo or plan opens an account automatically.</div></td></tr>';
     panel.innerHTML = '<div class="ops-section-head"><div><div class="eyebrow no-rule">Membership</div><h2>All accounts.</h2><p>Every identified account, including demos, with contact, plan, country and access dates. Access opens automatically; this directory is for monitoring only.</p></div><a class="btn" href="/api/admin/export">' + U.icon('download', 14) + ' Export beta CSV</a></div>' +

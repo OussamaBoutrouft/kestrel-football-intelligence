@@ -389,9 +389,9 @@ function lastName(name) {
   /* ---------- player model ---------- */
   VIZ.playerCohort = function (p) {
     var group = p.g || p.pos;
-    var leaguePool = (KD.playersByLeague[p.l] || []).filter(function (x) { return (x.g || x.pos) === group && x.min >= 450; });
+    var leaguePool = (KD.playersByLeague[p.l] || []).filter(function (x) { return (x.g || x.pos) === group && x.min >= 200; });
     if (leaguePool.length < 8) {
-      leaguePool = KD.players.filter(function (x) { return (x.g || x.pos) === group && x.min >= 450; });
+      leaguePool = KD.players.filter(function (x) { return (x.g || x.pos) === group && x.min >= 200; });
     }
     if (!leaguePool.length) leaguePool = (KD.playersByLeague[p.l] || []).filter(function (x) { return (x.g || x.pos) === group; });
     if (leaguePool.indexOf(p) < 0) leaguePool = leaguePool.concat([p]);

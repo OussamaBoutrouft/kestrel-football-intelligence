@@ -25,6 +25,9 @@ KB.billing = 'unconfigured';
 
   KB.apply = function (data) {
     if (!data || !data.ok) return;
+    var at = Number(data.serverTime) || Date.now();
+    if (KB._stateAt && at < KB._stateAt) return;
+    KB._stateAt = at;
     KB.state = data;
     KB.ready = true;
 KB.billing = data.billing || KB.billing || 'unconfigured';
@@ -130,19 +133,16 @@ KB.confirmStripe = function (sessionId) {
     }).catch(function (e) { U.toast(e.message, 'error'); return null; });
   };
 
-  KB.startDemo = function (email) {
-    var payload = { email: email || '' };
+  KB.startDemo = function (input) {
+    var payload = typeof input === 'string' || !input ? { email: input || '' } : {
+      email: input.email || '', country: input.country || '', club: input.club || '',
+      division: input.division || '', role: input.role || ''
+    };
     try {
       var language = navigator.language || '';
       payload.locale = language;
       payload.timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
-      var region = '';
-      try { region = (new Intl.Locale(language)).region || ''; } catch (e) {}
-      if (!region) {
-        var match = language.match(/(?:^|[-_])([A-Za-z]{2})$/);
-        region = match ? match[1].toUpperCase() : '';
-      }
-      payload.country = region;
+      if (!payload.country && U.detectCountry) payload.country = U.detectCountry();
     } catch (e) {}
     return fetch('/api/demo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
       .then(function (r) { return r.json(); }).then(function (data) {
@@ -170,26 +170,41 @@ KB.confirmStripe = function (sessionId) {
       return;
     }
     var email = (user && user.email) || '';
-    U.modal('<div class="modal-head"><div><div class="eyebrow">7-day demo</div><h2 style="font-size:28px;letter-spacing:-.05em;margin-top:6px">Open the full workbench.</h2><p class="sub" style="margin-top:8px">Seven days free, no card. Add your work email so the demo is linked to a real account and the owner can follow up.</p></div><button class="icon-btn" data-close aria-label="Close">✕</button></div>' +
-      '<form id="demoStartForm"><div class="modal-body"><div class="field"><label for="demoEmail">Work email</label><input id="demoEmail" type="email" placeholder="you@club.com" autocomplete="email" required value="' + U.esc(email) + '"></div>' +
-      '<div class="modal-actions"><button class="btn btn-brand" id="demoStartBtn" type="submit">Start my 7-day demo</button><button class="btn" data-close type="button">Not now</button></div>' +
-      '<p class="fine" id="demoFormMsg">7 days free · no card · one demo per account. Country is detected automatically.</p></div></form>');
+    var country = (user && user.country) || (U.detectCountry ? U.detectCountry() : '');
+    var club = (user && user.club) || '';
+    var division = (user && user.division) || '';
+    var role = (user && user.role) || '';
+    U.modal('<div class="modal-head"><div><div class="eyebrow">' + U.esc(U.t('demo.eyebrow')) + '</div><h2 style="font-size:28px;letter-spacing:-.05em;margin-top:6px">' + U.esc(U.t('demo.title')) + '</h2><p class="sub" style="margin-top:8px">' + U.esc(U.t('demo.sub')) + '</p></div><button class="icon-btn" data-close aria-label="Close">✕</button></div>' +
+      '<form id="demoStartForm"><div class="modal-body"><div class="demo-fields">' +
+      '<div class="field span-2"><label for="demoEmail">' + U.esc(U.t('demo.email')) + '</label><input id="demoEmail" class="input" type="email" placeholder="' + U.esc(U.t('demo.emailPlaceholder')) + '" autocomplete="email" required value="' + U.esc(email) + '"></div>' +
+      '<div class="field"><label for="demoCountry">' + U.esc(U.t('demo.country')) + '</label><select id="demoCountry" class="select" required>' + U.countryOptions(country) + '</select></div>' +
+      '<div class="field"><label for="demoClub">' + U.esc(U.t('demo.club')) + '</label><input id="demoClub" class="input" type="text" placeholder="' + U.esc(U.t('demo.clubPlaceholder')) + '" maxlength="120" value="' + U.esc(club) + '"></div>' +
+      '<div class="field"><label for="demoDivision">' + U.esc(U.t('demo.division')) + '</label><select id="demoDivision" class="select"><option value="">' + U.esc(U.t('demo.choose')) + '</option>' + U.optionList('division', ['professional','semiPro','academy','amateur','youth','other'], division) + '</select></div>' +
+      '<div class="field"><label for="demoRole">' + U.esc(U.t('demo.role')) + '</label><select id="demoRole" class="select"><option value="">' + U.esc(U.t('demo.choose')) + '</option>' + U.optionList('role', ['player','coach','scout','analyst','director','fan','other'], role) + '</select></div>' +
+      '</div>' +
+      '<div class="modal-actions"><button class="btn btn-brand" id="demoStartBtn" type="submit">' + U.esc(U.t('demo.start')) + '</button><button class="btn" data-close type="button">' + U.esc(U.t('demo.notNow')) + '</button></div>' +
+      '<p class="fine" id="demoFormMsg">' + U.esc(U.t('demo.fine')) + '</p></div></form>');
     U.$$('#modal-root [data-close]').forEach(function (b) { b.addEventListener('click', U.closeModal); });
     var form = U.$('#demoStartForm');
     if (!form) return;
     form.addEventListener('submit', function (e) {
       e.preventDefault();
       var mail = (U.$('#demoEmail') || {}).value || '';
+      var country = (U.$('#demoCountry') || {}).value || '';
+      var club = (U.$('#demoClub') || {}).value || '';
+      var division = (U.$('#demoDivision') || {}).value || '';
+      var role = (U.$('#demoRole') || {}).value || '';
       var btn = U.$('#demoStartBtn');
       var msg = U.$('#demoFormMsg');
-      if (!mail) { U.toast('Enter your email to start the demo', 'error'); return; }
-      btn.disabled = true; btn.textContent = 'Opening…';
-      KB.startDemo(mail).then(function () {
+      if (!mail) { U.toast(U.t('demo.errorEmail'), 'error'); return; }
+      if (!country) { U.toast(U.t('demo.errorCountry'), 'error'); return; }
+      btn.disabled = true; btn.textContent = U.t('demo.working');
+      KB.startDemo({ email: mail, country: country, club: club, division: division, role: role }).then(function () {
         U.closeModal();
-        U.toast('Demo active — 7 days free');
+        U.toast(U.t('demo.active'));
         if (opts.after) opts.after(); else location.hash = '#/players';
       }).catch(function (err) {
-        btn.disabled = false; btn.textContent = 'Start my 7-day demo';
+        btn.disabled = false; btn.textContent = U.t('demo.start');
         if (/already has access/i.test(err.message)) { U.closeModal(); location.hash = opts.activeHash || '#/players'; return; }
         if (/already been used/i.test(err.message)) { U.closeModal(); U.toast(err.message); if (opts.onUsed) opts.onUsed(); return; }
         if (msg) msg.innerHTML = '<span style="color:var(--coral)">' + U.esc(err.message) + '</span>';

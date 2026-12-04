@@ -47,7 +47,7 @@
       '</div></div>';
 
     return {
-      title: 'Pricing', html: html,
+      title: U.t('title.pricing'), html: html,
       mount: function () {
           var P0 = KB.paddle;
     function paddleLive() { return KB.billing === 'paddle' && P0 && typeof P0.init === 'function'; }

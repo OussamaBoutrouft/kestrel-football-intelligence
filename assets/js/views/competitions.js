@@ -44,20 +44,21 @@
       '<div class="grid g3" style="margin-top:24px">' + leagues.map(function (l, i) {
         var tbl = KD.table(l.id);
         var leader = tbl.slice().sort(function (a, b) { return b.pts - a.pts || b.gd - a.gd || b.gf - a.gf; })[0];
-        var scorer = (KD.playersByLeague[l.id] || []).slice().sort(function (a, b) { return b.gl - a.gl; })[0];
+        var pool = KD.playersByLeague[l.id] || [];
+        var scorer = pool.slice().sort(function (a, b) { return b.gl - a.gl; })[0];
         return '<a class="lg-card" href="#/league/' + l.id + '" data-reveal style="--i:' + (i % 3) + '">' +
           '<div class="lg-card-top">' + (l.logo ? '<img class="lg-card-logo" src="' + l.logo + '" alt="" loading="lazy">' : '<span class="lg-card-logo"></span>') +
           '<div><h3>' + U.esc(l.name) + '</h3><div class="lg-card-sub">' + l.cc + ' · ' + l.season + '</div></div>' +
           '<span class="badge">' + (l.coverage === 'limited' ? 'Limited · ' : '') + l.teams.length + ' clubs</span></div>' +
           '<div class="lg-card-rows">' +
-          (leader ? '<div class="lg-row"><span>Leader</span><b>' + UI.teamBadge(leader.id, 18) + U.esc(KD.team(leader.id).short) + ' <em>' + leader.pts + ' pts</em></b></div>' : '') +
+          (l.showcase ? '<div class="lg-row"><span>Players</span><b>' + U.num(pool.length) + ' <em>in sample</em></b></div>' : (leader ? '<div class="lg-row"><span>Leader</span><b>' + UI.teamBadge(leader.id, 18) + U.esc(KD.team(leader.id).short) + ' <em>' + leader.pts + ' pts</em></b></div>' : '')) +
           (scorer ? '<div class="lg-row"><span>Top scorer</span><b>' + U.esc(scorer.n) + ' <em>' + scorer.gl + '</em></b></div>' : '') +
-          '<div class="lg-row"><span>Matches</span><b>' + U.num((KD.fixturesByLeague[l.id] || []).length) + '</b></div>' +
+          '<div class="lg-row"><span>' + (l.showcase ? 'Clubs' : 'Matches') + '</span><b>' + U.num(l.showcase ? l.teams.length : (KD.fixturesByLeague[l.id] || []).length) + '</b></div>' +
           '</div>' +
           '<div class="lg-card-foot">Open competition ' + U.icon('arrowUpRight', 14) + '</div></a>';
       }).join('') + '</div>' +
       '</div>';
-    return { title: 'Competitions', html: html, mount: function () {} };
+    return { title: U.t('title.competitions'), html: html, mount: function () {} };
   };
 
   /* ============================ league ============================ */
@@ -74,12 +75,25 @@
     var scorers = pool.slice().sort(function (a, b) { return b.gl - a.gl || b.as - a.as; }).slice(0, 6);
     var assists = pool.slice().sort(function (a, b) { return b.as - a.as || b.gl - a.gl; }).slice(0, 6);
     var ratings = pool.filter(function (p) { return p.min >= 300; }).sort(function (a, b) { return b.rating - a.rating; }).slice(0, 6);
-    var clubs = KD.teams.filter(function (t) { return t.l === id; }).sort(function (a, b) { return b.ks - a.ks; });
+    function clubIndex(t) { return Math.round((t.ks * t.squad + 75 * 2) / (t.squad + 2)); }
+    var clubs = KD.teams.filter(function (t) { return t.l === id; }).sort(function (a, b) { return clubIndex(b) - clubIndex(a); });
     var finish = results.length;
+    var topRated = pool.slice().sort(function (a, b) { return b.ks - a.ks; })[0];
+    var showcaseGoals = pool.reduce(function (s, p) { return s + (p.gl || 0); }, 0);
+    var showcaseAssists = pool.reduce(function (s, p) { return s + (p.as || 0); }, 0);
     var initialTab = ctx.q && ctx.q.get('tab') === 'analysis' ? 'analysis' : 'standings';
     var analysis = VIZ && clubs.length ? VIZ.leagueAnalysis(lg) : UI.empty('Analysis unavailable', 'This competition does not have enough club data yet.');
 
-    var standings = '<div class="card" data-reveal><div class="tbl-wrap"><table class="tbl"><thead><tr>' +
+    var showcaseStandings = '<div class="card" data-reveal><div class="card-head"><div><h3>Global Watch club index</h3><p class="lg-card-sub">Clubs ranked by the average Kestrel score of their watchlist players.</p></div><span class="badge">Curated</span></div><div class="tbl-wrap"><table class="tbl"><thead><tr>' +
+      '<th class="c" style="width:34px">#</th><th>Club</th><th class="c">Players</th><th class="c">Avg age</th><th class="c hide-sm">Squad value</th><th class="c">Kestrel*</th></tr></thead><tbody>' +
+      clubs.map(function (t, i) {
+        return '<tr><td class="c pos">' + (i + 1) + '</td>' +
+          '<td><a class="team-cell" href="#/team/' + t.id + '">' + UI.teamBadge(t.id, 20) + '<span>' + U.esc(t.name) + '</span></a></td>' +
+          '<td class="c num">' + t.squad + '</td><td class="c num">' + t.avgAge + '</td>' +
+          '<td class="c num hide-sm">' + U.money(t.value) + '</td><td class="c num pts">' + clubIndex(t) + '</td></tr>';
+      }).join('') + '</tbody></table></div><div class="legend"><span>Curated cross-border sample · season totals from public sources</span><span style="margin-left:auto;color:var(--muted-2)">*Sample-adjusted club index · not a league table</span></div></div>';
+
+    var standings = lg.showcase ? showcaseStandings : '<div class="card" data-reveal><div class="tbl-wrap"><table class="tbl"><thead><tr>' +
       '<th class="c" style="width:34px">#</th><th>Club</th>' + (lg.groups && lg.groups.length ? '<th class="hide-sm">Group</th>' : '') + '<th class="c">P</th><th class="c">W</th><th class="c">D</th><th class="c">L</th>' +
       '<th class="c hide-sm">GF</th><th class="c hide-sm">GA</th><th class="c">GD</th><th class="c">Pts</th><th class="c hide-sm">Form</th></tr></thead><tbody>' +
       tbl.map(function (r, i) {
@@ -125,19 +139,25 @@
       crumb([{ label: 'Kestrel', href: '#/' }, { label: 'Competitions', href: '#/competitions' }, { label: lg.short }]) +
       '<div class="lg-head"><div class="lg-emblem">' + (lg.logo ? '<img src="' + lg.logo + '" alt="">' : '') + '</div>' +
       '<div style="flex:1;min-width:240px"><h1 class="lg-title">' + U.esc(lg.name) + '</h1>' +
-      '<div class="lg-meta"><span class="chip"><span class="dot"></span>' + lg.season + '</span><span>' + lg.cc + '</span><span>·</span><span>' + lg.teams.length + ' clubs</span><span>·</span><span>' + U.num(fixtures.length) + ' fixtures</span>' +
+      '<div class="lg-meta"><span class="chip"><span class="dot"></span>' + lg.season + '</span><span>' + lg.cc + '</span><span>·</span><span>' + lg.teams.length + ' clubs</span><span>·</span><span>' + U.num(lg.showcase ? pool.length : fixtures.length) + (lg.showcase ? ' players' : ' fixtures') + '</span>' +
       (lg.coverage === 'limited' ? '<span class="badge" title="The public source publishes a partial Libyan dataset.">Limited coverage</span>' : '') + '</div></div>' +
       '<div class="head-actions"><a class="btn btn-sm" href="#/players?league=' + lg.id + '">' + U.icon('users', 14) + ' Players</a><a class="btn btn-brand btn-sm" href="#/predictions?league=' + lg.id + '">' + U.icon('target', 14) + ' Predict</a></div></div>' +
       '</div></div>' +
       '<div class="shell" style="padding-top:22px">' +
       '<div class="kpi-grid" data-reveal style="margin-bottom:22px">' +
-      UI.kpi('Leader', leader ? U.esc(KD.team(leader.id).short) : '—', leader ? leader.pts + ' points · ' + leader.w + ' wins' : '') +
-      UI.kpi('Goals scored', U.num(tbl.reduce(function (s, r) { return s + r.gf; }, 0)), 'League total, all clubs') +
-      UI.kpi('Goals / match', finish ? (tbl.reduce(function (s, r) { return s + r.gf; }, 0) / Math.max(1, tbl.reduce(function (s, r) { return s + r.pl; }, 0) / 2)).toFixed(2) : '—', 'Scoring environment') +
+      (lg.showcase
+        ? UI.kpi('Top rated', topRated ? U.esc(topRated.n) : '—', topRated ? topRated.ks + ' Kestrel score · ' + U.esc(KD.team(topRated.t).short) : '')
+        : UI.kpi('Leader', leader ? U.esc(KD.team(leader.id).short) : '—', leader ? leader.pts + ' points · ' + leader.w + ' wins' : '')) +
+      (lg.showcase
+        ? UI.kpi('Goals', U.num(showcaseGoals), pool.length + '-player watchlist sample')
+        : UI.kpi('Goals scored', U.num(tbl.reduce(function (s, r) { return s + r.gf; }, 0)), 'League total, all clubs')) +
+      (lg.showcase
+        ? UI.kpi('Assists', U.num(showcaseAssists), 'Creative output in sample')
+        : UI.kpi('Goals / match', finish ? (tbl.reduce(function (s, r) { return s + r.gf; }, 0) / Math.max(1, tbl.reduce(function (s, r) { return s + r.pl; }, 0) / 2)).toFixed(2) : '—', 'Scoring environment')) +
       UI.kpi('Squad value', U.money(clubs.reduce(function (s, t) { return s + (t.value || 0); }, 0)), 'Aggregated market value') +
       '</div>' +
       '<div id="lgLiveSlot">' + UI.liveBand(fixtures.filter(function (f) { return f.live; })) + '</div>' +
-      UI.tabs([{ k: 'standings', label: 'Standings' }, { k: 'fixtures', label: 'Fixtures' }, { k: 'leaders', label: 'Leaders' }, { k: 'analysis', label: 'Analysis' }, { k: 'clubs', label: 'Clubs' }], initialTab, 'lgTabs') +
+      UI.tabs([{ k: 'standings', label: lg.showcase ? 'Club index' : 'Standings' }, { k: 'fixtures', label: 'Fixtures' }, { k: 'leaders', label: 'Leaders' }, { k: 'analysis', label: 'Analysis' }, { k: 'clubs', label: 'Clubs' }], initialTab, 'lgTabs') +
       '<div class="tab-panel' + (initialTab === 'standings' ? '' : ' hidden') + '" data-panel="standings">' + standings + '</div>' +
       '<div class="tab-panel' + (initialTab === 'fixtures' ? '' : ' hidden') + '" data-panel="fixtures">' + fx + '</div>' +
       '<div class="tab-panel' + (initialTab === 'leaders' ? '' : ' hidden') + '" data-panel="leaders">' + leaders + '</div>' +

@@ -33,8 +33,21 @@ function signInCard(data) {
   }
   function emailCard(data) {
     var u = (data && data.user) || {};
-    if (u.email) return '';
-    return '<section class="acct-card acct-demo" aria-label="Add account email"><div class="acct-card-top"><div><div class="eyebrow no-rule">Account contact</div><h3>Complete your account.</h3></div><span class="badge">Recommended</span></div><p class="acct-muted">Add an email so the owner can reach you and so you can sign in on another device. It is stored on this account only.</p><form class="acct-form" id="acctEmailForm"><input id="acctEmail" type="email" autocomplete="email" placeholder="you@club.com" required><button class="btn btn-brand" type="submit">Save email</button></form><p class="fine" id="acctEmailMsg">No marketing list. One account email.</p></section>';
+    var complete = !!(u.email && u.country && u.club && u.division && u.role);
+    var form = '<form class="acct-form is-profile" id="acctProfileForm">' +
+      '<div class="field span-2"><label for="acctEmail">' + U.esc(U.t('account.email')) + '</label><input class="input" id="acctEmail" type="email" autocomplete="email" placeholder="you@club.com" required value="' + U.esc(u.email || '') + '"></div>' +
+      '<div class="field"><label for="acctCountry">' + U.esc(U.t('account.country')) + '</label><select class="select" id="acctCountry" required>' + U.countryOptions(u.country || '') + '</select></div>' +
+      '<div class="field"><label for="acctClub">' + U.esc(U.t('account.club')) + '</label><input class="input" id="acctClub" type="text" maxlength="120" placeholder="' + U.esc(U.t('demo.clubPlaceholder')) + '" value="' + U.esc(u.club || '') + '"></div>' +
+      '<div class="field"><label for="acctDivision">' + U.esc(U.t('account.division')) + '</label><select class="select" id="acctDivision"><option value="">' + U.esc(U.t('demo.choose')) + '</option>' + U.optionList('division', ['professional','semiPro','academy','amateur','youth','other'], u.division || '') + '</select></div>' +
+      '<div class="field"><label for="acctRole">' + U.esc(U.t('account.role')) + '</label><select class="select" id="acctRole"><option value="">' + U.esc(U.t('demo.choose')) + '</option>' + U.optionList('role', ['player','coach','scout','analyst','director','fan','other'], u.role || '') + '</select></div>' +
+      '<button class="btn btn-brand acct-submit" type="submit">' + U.esc(U.t('account.save')) + '</button>' +
+      '<p class="fine" id="acctEmailMsg">' + U.esc(U.t('account.fine')) + '</p></form>';
+    if (complete) {
+      return '<details class="acct-card acct-profile-edit"><summary><span class="eyebrow no-rule">' + U.esc(U.t('account.profile')) + '</span><b>' + U.esc(U.t('account.editProfile', null, 'Edit profile')) + '</b></summary>' +
+        '<p class="acct-muted">' + U.esc(U.t('account.editSub', null, 'Keep your country, club, level and role current. Changes apply immediately.')) + '</p>' + form + '</details>';
+    }
+    return '<section class="acct-card acct-demo" aria-label="Complete account profile"><div class="acct-card-top"><div><div class="eyebrow no-rule">' + U.esc(U.t('account.profile')) + '</div><h3>' + U.esc(U.t('account.completeTitle')) + '</h3></div><span class="badge">' + U.esc(U.t('account.badge')) + '</span></div>' +
+      '<p class="acct-muted">' + U.esc(U.t('account.completeSub')) + '</p>' + form + '</section>';
   }
   function activeHtml(data, config) {
     var s = data.subscription || {};
@@ -55,7 +68,7 @@ function signInCard(data) {
       '<div class="shell acct-body"><div class="acct-grid">' +
       emailCard(data) +
       '<div class="acct-card acct-plan"><div class="acct-card-top"><div class="eyebrow no-rule">Membership</div><span class="badge">' + (s.active ? 'Active' : 'Inactive') + '</span></div><div class="acct-price">' + (demo ? 'Free · 7 days' : founder ? 'Lifetime' : planAmount(s.plan)) + '</div><p class="acct-muted">' + membershipText + '</p><div class="acct-rows"><div><span>Plan</span><b>' + planLabel + '</b></div>' + (demo ? '<div><span>Demo ends</span><b>' + date(s.endsAt) + '</b></div>' : founder ? '<div><span>Access</span><b>Lifetime</b></div>' : free ? '<div><span>Phase</span><b>Test phase</b></div>' : '<div><span>' + when + '</span><b>' + date(s.endsAt) + '</b></div>') + '<div><span>Member since</span><b>' + date(s.startedAt) + '</b></div></div><div class="acct-actions">' + (demo ? '<a class="btn btn-brand" href="#/players">Open the workbench</a>' : founder ? '<a class="btn btn-brand" href="#/competitions/new">Create a competition</a>' : free ? '<a class="btn btn-brand" href="#/pricing">View plans</a>' : '<button class="btn btn-brand" id="acctBilling">Manage billing</button>' + (s.cancelAtPeriodEnd ? '' : '<button class="btn" id="acctCancel">Cancel plan</button>')) + '</div></div>' +
-      '<div class="acct-card"><div class="eyebrow no-rule">Identity</div><h3>' + U.esc(u.email || 'Email not set') + '</h3><div class="acct-rows"><div><span>Name</span><b>' + U.esc(u.name || '—') + '</b></div><div><span>Country</span><b>' + U.esc(u.country || '—') + '</b></div><div><span>Account ID</span><b class="mono">' + U.esc(String(u.id || '').slice(0, 12)) + '</b></div></div><p class="acct-muted">' + (data.emailProvider === 'resend' ? 'This email is your key to the account. Keep it current; receipts and sign-in links go here.' : 'This email identifies your account and is how we match your billing details to this membership.') + '</p></div>' +
+      '<div class="acct-card"><div class="eyebrow no-rule">' + U.esc(U.t('account.identity')) + '</div><h3>' + U.esc(u.email || '—') + '</h3><div class="acct-rows"><div><span>' + U.esc(U.t('account.name')) + '</span><b>' + U.esc(u.name || '—') + '</b></div><div><span>' + U.esc(U.t('account.country')) + '</span><b>' + U.esc(u.country ? U.countryName(u.country) : '—') + '</b></div>' + (u.club ? '<div><span>' + U.esc(U.t('account.club')) + '</span><b>' + U.esc(u.club) + '</b></div>' : '') + (u.division ? '<div><span>' + U.esc(U.t('account.division')) + '</span><b>' + U.esc(U.optionLabel('division', u.division)) + '</b></div>' : '') + (u.role ? '<div><span>' + U.esc(U.t('account.role')) + '</span><b>' + U.esc(U.optionLabel('role', u.role)) + '</b></div>' : '') + '<div><span>Account ID</span><b class="mono">' + U.esc(String(u.id || '').slice(0, 12)) + '</b></div></div><p class="acct-muted">' + (data.emailProvider === 'resend' ? 'This email is your key to the account. Keep it current; receipts and sign-in links go here.' : 'This email identifies your account and is how we match your billing details to this membership.') + '</p></div>' +
       '<div class="acct-card"><div class="eyebrow no-rule">Mobile</div><h3>Kestrel in your pocket.</h3><p class="acct-muted">Install the private build, then sign in with the same email.</p><div class="acct-store-row">' +
       '<a class="btn" href="' + (stores.ios ? U.esc(stores.ios) : '#/apps') + '" target="' + (stores.ios ? '_blank' : '_self') + '" rel="noopener">App Store' + (stores.ios ? '' : ' · beta') + '</a>' +
       '<a class="btn" href="' + (stores.android ? U.esc(stores.android) : '#/apps') + '" target="' + (stores.android ? '_blank' : '_self') + '" rel="noopener">Google Play' + (stores.android ? '' : ' · beta') + '</a></div><a class="acct-link" href="#/apps">About the mobile app ' + U.icon('external', 12) + '</a></div>' +
@@ -105,29 +118,31 @@ function signInCard(data) {
           U.toast('Sign-in link requested');
         }).catch(function (err) { if (msg) msg.innerHTML = '<span style="color:var(--coral)">' + U.esc(err.message) + '</span>'; });
     });
-    var emailForm = U.$('#acctEmailForm');
-    if (emailForm) emailForm.addEventListener('submit', function (e) {
+    var profileForm = U.$('#acctProfileForm');
+    if (profileForm) profileForm.addEventListener('submit', function (e) {
       e.preventDefault();
-      var input = U.$('#acctEmail');
       var msg = U.$('#acctEmailMsg');
-      var btn = emailForm.querySelector('button');
-      var mail = (input || {}).value || '';
-      if (!mail) { U.toast('Enter a valid email', 'error'); return; }
-      var payload = { email: mail };
-      try {
-        payload.locale = navigator.language || '';
-        var match = String(payload.locale).match(/(?:^|[-_])([A-Za-z]{2})$/);
-        payload.country = match ? match[1].toUpperCase() : '';
-      } catch (err) {}
-      btn.disabled = true; btn.textContent = 'Saving…';
+      var btn = profileForm.querySelector('button[type="submit"]');
+      var mail = (U.$('#acctEmail') || {}).value || '';
+      var country = (U.$('#acctCountry') || {}).value || '';
+      if (!mail) { U.toast(U.t('demo.errorEmail'), 'error'); return; }
+      if (!country) { U.toast(U.t('demo.errorCountry'), 'error'); return; }
+      var payload = {
+        email: mail, country: country,
+        club: (U.$('#acctClub') || {}).value || '',
+        division: (U.$('#acctDivision') || {}).value || '',
+        role: (U.$('#acctRole') || {}).value || ''
+      };
+      try { payload.locale = navigator.language || ''; } catch (err) {}
+      btn.disabled = true; btn.textContent = U.t('account.saving');
       fetch('/api/profile', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
         .then(function (r) { return r.json(); }).then(function (d) {
-          if (!d.ok) throw new Error(d.error || 'Could not save your email');
+          if (!d.ok) throw new Error(d.error || 'Could not save your profile');
           KB.apply(d);
-          U.toast('Email saved to this account');
+          U.toast(U.t('account.saved', null, 'Profile saved'));
           if (global.KAPP) global.KAPP.render();
         }).catch(function (err) {
-          btn.disabled = false; btn.textContent = 'Save email';
+          btn.disabled = false; btn.textContent = U.t('account.save');
           if (msg) msg.innerHTML = '<span style="color:var(--coral)">' + U.esc(err.message) + '</span>';
         });
     });
@@ -199,7 +214,7 @@ var refresh = U.$('#acctRefresh');
   }
   KV.account = function () {
     return {
-      title: 'Member Account',
+      title: U.t('title.account'),
       html: '<div class="shell" id="accountRoot" style="padding-top:44px"><div class="acct-loading"><span></span><p>Checking your membership…</p></div></div>',
       mount: function () {
         var root = U.$('#accountRoot');

@@ -617,12 +617,12 @@ function subView(user) {
 }
 function mePayload(user) {
   return {
-    ok: true, billing: PADDLE_BILLING,
+    ok: true, serverTime: Date.now(), billing: PADDLE_BILLING,
     demoPayments: process.env.DEMO_PAYMENTS === '1',
     paymentLink: String(ops.paymentLink || process.env.KESTREL_PAYMENT_LINK || ''),
     founderConfigured: !!OWNER_CODE,
  emailProvider: RESEND_KEY ? 'resend' : 'unconfigured',
-    user: { id: user.id, name: user.name, email: user.email, country: user.country || '', request: user.request || null, demoUsed: !!user.demoUsedAt },
+    user: { id: user.id, name: user.name, email: user.email, country: user.country || '', club: user.club || '', division: user.division || '', role: user.role || '', request: user.request || null, demoUsed: !!user.demoUsedAt },
     founderPlan: FOUNDER_PLAN,
     demoDays: DEMO_DAYS,
     demoAvailable: !subView(user).active && !user.demoUsedAt,
@@ -711,6 +711,18 @@ function countryFromLocale(value) {
   const match = String(value || '').replace('_', '-').match(/(?:^|[-])([A-Za-z]{2})$/);
   const code = match ? match[1].toUpperCase() : '';
   return /^[A-Z]{2}$/.test(code) && code !== 'XX' && code !== 'T1' ? code : '';
+}
+function cleanCountryCode(value) {
+  const code = String(value || '').trim().toUpperCase();
+  return /^[A-Z]{2}$/.test(code) && code !== 'XX' && code !== 'T1' ? code : '';
+}
+function cleanDivision(value) {
+  const v = String(value || '').trim();
+  return ['professional', 'semiPro', 'academy', 'amateur', 'youth', 'other'].indexOf(v) > -1 ? v : '';
+}
+function cleanRole(value) {
+  const v = String(value || '').trim();
+  return ['player', 'coach', 'scout', 'analyst', 'director', 'fan', 'other'].indexOf(v) > -1 ? v : '';
 }
 function requestIsSecure(req) {
  if (TRUST_PROXY) {
@@ -1013,7 +1025,7 @@ function recordVisit(req, res, options) {
 function touchUser(user, req) {
   if (!user) return;
   const country = countryOf(req);
-  if (country) user.country = country;
+  if (country && !user.country) user.country = country;
   user.lastSeen = Date.now();
   if (!user.firstSeen) user.firstSeen = user.createdAt || user.lastSeen;
   saveJson(SUBS_FILE, subs);
@@ -1146,7 +1158,7 @@ function adminSummary() {
   const members = ledger.map(function (u) {
     const view = subView(u);
     const status = view.active ? (view.plan === 'demo' ? 'demo-active' : 'active') : (u.demoUsedAt ? 'demo-ended' : 'free');
-    return { id: u.id, name: u.name || '', email: u.email || '', country: u.country || '', plan: view.plan, active: view.active, status: status, renewsAt: view.endsAt, startedAt: view.startedAt, cancelAtPeriodEnd: view.cancelAtPeriodEnd, createdAt: u.createdAt || 0, lastSeen: u.lastSeen || u.createdAt || 0, emailMissing: !cleanEmail(u.email) };
+    return { id: u.id, name: u.name || '', email: u.email || '', country: u.country || '', club: u.club || '', division: u.division || '', role: u.role || '', plan: view.plan, active: view.active, status: status, renewsAt: view.endsAt, startedAt: view.startedAt, cancelAtPeriodEnd: view.cancelAtPeriodEnd, createdAt: u.createdAt || 0, lastSeen: u.lastSeen || u.createdAt || 0, emailMissing: !cleanEmail(u.email) };
   }).sort(function (a, b) {
     if (a.active !== b.active) return a.active ? -1 : 1;
     return (b.lastSeen || b.createdAt || 0) - (a.lastSeen || a.createdAt || 0);
@@ -1870,14 +1882,19 @@ if (url.pathname === '/api/profile' && req.method === 'POST') {
   try {
     const user = ensureUser(req, res);
     const body = await readBody(req);
-    const email = cleanEmail(body.email);
+    const email = cleanEmail(body.email) || cleanEmail(user.email);
     if (!email) return sendJson(res, 400, { ok: false, error: 'Enter a valid email.' });
     const existing = findUserByEmail(email);
     if (existing && existing.id !== user.id) return sendJson(res, 409, { ok: false, error: 'This email is already linked to another Kestrel account.' });
     user.email = email;
     user.emailCapturedAt = Date.now();
     user.leadSource = user.leadSource || 'account';
-    if (!user.country) user.country = countryOf(req) || countryFromLocale(body.locale);
+    const claimedCountry = cleanCountryCode(body.country);
+    if (claimedCountry) user.country = claimedCountry;
+    else if (!user.country) user.country = countryOf(req) || countryFromLocale(body.locale) || '';
+    if (body.club !== undefined) user.club = cleanText(body.club, 120);
+    if (body.division !== undefined) user.division = cleanDivision(body.division);
+    if (body.role !== undefined) user.role = cleanRole(body.role);
     if (body.locale) user.locale = cleanText(body.locale, 32);
     user.lastSeen = Date.now();
     if (!user.firstSeen) user.firstSeen = user.createdAt || user.lastSeen;
@@ -1899,8 +1916,12 @@ if (url.pathname === '/api/demo' && req.method === 'POST') {
     const existing = findUserByEmail(email);
     if (existing && existing.id !== user.id) return sendJson(res, 409, { ok: false, error: 'This email is already linked to another Kestrel account.' });
     if (body.name && !user.name) user.name = cleanText(body.name, 80);
-    const claimedCountry = String(body.country || '').trim().toUpperCase();
-    if (!user.country) user.country = countryOf(req) || countryFromLocale(body.locale) || (/^[A-Z]{2}$/.test(claimedCountry) && claimedCountry !== 'XX' && claimedCountry !== 'T1' ? claimedCountry : '');
+    const claimedCountry = cleanCountryCode(body.country);
+    if (claimedCountry) user.country = claimedCountry;
+    else if (!user.country) user.country = countryOf(req) || countryFromLocale(body.locale) || '';
+    if (body.club !== undefined) user.club = cleanText(body.club, 120);
+    if (body.division !== undefined) user.division = cleanDivision(body.division);
+    if (body.role !== undefined) user.role = cleanRole(body.role);
     user.email = email;
     user.emailCapturedAt = Date.now();
     user.leadSource = user.leadSource || 'demo';
