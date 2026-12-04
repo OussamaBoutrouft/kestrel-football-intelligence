@@ -130,13 +130,71 @@ KB.confirmStripe = function (sessionId) {
     }).catch(function (e) { U.toast(e.message, 'error'); return null; });
   };
 
-  KB.startDemo = function () {
-    return fetch('/api/demo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+  KB.startDemo = function (email) {
+    var payload = { email: email || '' };
+    try {
+      var language = navigator.language || '';
+      payload.locale = language;
+      payload.timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+      var region = '';
+      try { region = (new Intl.Locale(language)).region || ''; } catch (e) {}
+      if (!region) {
+        var match = language.match(/(?:^|[-_])([A-Za-z]{2})$/);
+        region = match ? match[1].toUpperCase() : '';
+      }
+      payload.country = region;
+    } catch (e) {}
+    return fetch('/api/demo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
       .then(function (r) { return r.json(); }).then(function (data) {
         if (!data.ok) throw new Error(data.error || 'Could not start the demo');
         KB.apply(data);
         return data;
       });
+  };
+
+  KB.promptDemo = function (opts) {
+    opts = opts || {};
+    if (!KB.ready) {
+      KB.init().then(function () { KB.promptDemo(opts); }).catch(function (err) { U.toast(err.message || 'Could not open the demo', 'error'); });
+      return;
+    }
+    if (KB.sub().active) {
+      U.toast('Your Kestrel access is already active.');
+      location.hash = opts.activeHash || '#/players';
+      return;
+    }
+    var user = KB.state && KB.state.user;
+    if (user && user.demoUsed) {
+      U.toast('The 7-day demo has already been used on this account. Choose a plan to continue.');
+      if (opts.onUsed) opts.onUsed();
+      return;
+    }
+    var email = (user && user.email) || '';
+    U.modal('<div class="modal-head"><div><div class="eyebrow">7-day demo</div><h2 style="font-size:28px;letter-spacing:-.05em;margin-top:6px">Open the full workbench.</h2><p class="sub" style="margin-top:8px">Seven days free, no card. Add your work email so the demo is linked to a real account and the owner can follow up.</p></div><button class="icon-btn" data-close aria-label="Close">✕</button></div>' +
+      '<form id="demoStartForm"><div class="modal-body"><div class="field"><label for="demoEmail">Work email</label><input id="demoEmail" type="email" placeholder="you@club.com" autocomplete="email" required value="' + U.esc(email) + '"></div>' +
+      '<div class="modal-actions"><button class="btn btn-brand" id="demoStartBtn" type="submit">Start my 7-day demo</button><button class="btn" data-close type="button">Not now</button></div>' +
+      '<p class="fine" id="demoFormMsg">7 days free · no card · one demo per account. Country is detected automatically.</p></div></form>');
+    U.$$('#modal-root [data-close]').forEach(function (b) { b.addEventListener('click', U.closeModal); });
+    var form = U.$('#demoStartForm');
+    if (!form) return;
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var mail = (U.$('#demoEmail') || {}).value || '';
+      var btn = U.$('#demoStartBtn');
+      var msg = U.$('#demoFormMsg');
+      if (!mail) { U.toast('Enter your email to start the demo', 'error'); return; }
+      btn.disabled = true; btn.textContent = 'Opening…';
+      KB.startDemo(mail).then(function () {
+        U.closeModal();
+        U.toast('Demo active — 7 days free');
+        if (opts.after) opts.after(); else location.hash = '#/players';
+      }).catch(function (err) {
+        btn.disabled = false; btn.textContent = 'Start my 7-day demo';
+        if (/already has access/i.test(err.message)) { U.closeModal(); location.hash = opts.activeHash || '#/players'; return; }
+        if (/already been used/i.test(err.message)) { U.closeModal(); U.toast(err.message); if (opts.onUsed) opts.onUsed(); return; }
+        if (msg) msg.innerHTML = '<span style="color:var(--coral)">' + U.esc(err.message) + '</span>';
+      });
+    });
   };
 
   KB.init = function () {

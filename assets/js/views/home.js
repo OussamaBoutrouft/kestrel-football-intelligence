@@ -239,29 +239,11 @@
         var homeDemoBtn = U.$('#homeDemoBtn', root);
         if (homeDemoBtn) homeDemoBtn.addEventListener('click', function (e) {
           e.preventDefault();
-          if (!global.KB || !KB.startDemo) { location.hash = '#/account'; return; }
-          function begin() {
-            if (KB.sub().active) { location.hash = '#/players'; return; }
-            if (KB.state && KB.state.user && KB.state.user.demoUsed) {
-              U.toast('The 7-day demo has already been used. Choose a plan.');
-              location.hash = '#/account';
-              return;
-            }
-            homeDemoBtn.disabled = true; homeDemoBtn.textContent = 'Opening…';
-            KB.startDemo().then(function () {
-              U.toast('Demo active — 7 days free');
-              location.hash = '#/players';
-            }).catch(function (err) {
-              homeDemoBtn.disabled = false; homeDemoBtn.textContent = 'Try 7-day demo';
-              if (/already has access/i.test(err.message)) { location.hash = '#/players'; return; }
-              U.toast(err.message || 'Could not start the demo', 'error');
-            });
-          }
-          if (KB.ready) { begin(); return; }
-          homeDemoBtn.disabled = true; homeDemoBtn.textContent = 'Checking…';
-          KB.init().then(begin).catch(function (err) {
-            homeDemoBtn.disabled = false; homeDemoBtn.textContent = 'Try 7-day demo';
-            U.toast(err.message || 'Could not start the demo', 'error');
+          if (!global.KB || !KB.promptDemo) { location.hash = '#/account'; return; }
+          KB.promptDemo({
+            activeHash: '#/players',
+            after: function () { location.hash = '#/players'; },
+            onUsed: function () { location.hash = '#/account'; }
           });
         });
 

@@ -707,6 +707,11 @@ function countryOf(req) {
   if (region) return region[1];
   return '';
 }
+function countryFromLocale(value) {
+  const match = String(value || '').replace('_', '-').match(/(?:^|[-])([A-Za-z]{2})$/);
+  const code = match ? match[1].toUpperCase() : '';
+  return /^[A-Z]{2}$/.test(code) && code !== 'XX' && code !== 'T1' ? code : '';
+}
 function requestIsSecure(req) {
  if (TRUST_PROXY) {
  const proto = String(req.headers['x-forwarded-proto'] || '').split(',').map(function (part) { return part.trim().toLowerCase(); }).filter(Boolean).pop();
@@ -1134,10 +1139,21 @@ function adminSummary() {
   Object.keys(analytics.days || {}).forEach(function (day) {
     Object.keys(analytics.days[day].paths || {}).forEach(function (path) { paths[path] = (paths[path] || 0) + analytics.days[day].paths[path]; });
   });
-  const members = active.map(function (u) {
+  const ledger = users.filter(function (u) {
     const view = subView(u);
-    return { id: u.id, name: u.name || '', email: u.email || '', country: u.country || '', plan: view.plan, renewsAt: view.endsAt, startedAt: view.startedAt, cancelAtPeriodEnd: view.cancelAtPeriodEnd, createdAt: u.createdAt };
-  }).sort(function (a, b) { return (b.startedAt || 0) - (a.startedAt || 0); });
+    return !!(u.email || u.name || u.demoUsedAt || view.active);
+  });
+  const members = ledger.map(function (u) {
+    const view = subView(u);
+    const status = view.active ? (view.plan === 'demo' ? 'demo-active' : 'active') : (u.demoUsedAt ? 'demo-ended' : 'free');
+    return { id: u.id, name: u.name || '', email: u.email || '', country: u.country || '', plan: view.plan, active: view.active, status: status, renewsAt: view.endsAt, startedAt: view.startedAt, cancelAtPeriodEnd: view.cancelAtPeriodEnd, createdAt: u.createdAt || 0, lastSeen: u.lastSeen || u.createdAt || 0, emailMissing: !cleanEmail(u.email) };
+  }).sort(function (a, b) {
+    if (a.active !== b.active) return a.active ? -1 : 1;
+    return (b.lastSeen || b.createdAt || 0) - (a.lastSeen || a.createdAt || 0);
+  });
+  const missingEmail = members.filter(function (m) { return m.emailMissing; }).length;
+  const demoActive = members.filter(function (m) { return m.status === 'demo-active'; }).length;
+  const demoEnded = members.filter(function (m) { return m.status === 'demo-ended'; }).length;
   const outboxSummary = { queued: 0, sent: 0, failed: 0 };
   outbox.forEach(function (mail) { if (outboxSummary[mail.status] !== undefined) outboxSummary[mail.status] += 1; });
   const requests = Array.isArray(ops.requests) ? ops.requests.slice(-30).reverse() : [];
@@ -1157,10 +1173,13 @@ function adminSummary() {
       recent: waitlist.slice().sort(function (a, b) { return new Date(b.at) - new Date(a.at); }).slice(0, 40)
     },
     members: {
-      total: users.length,
+      total: members.length,
       active: active.length,
       activeToday: todayUsers,
       visitors7: Object.keys(last7Visitors).length,
+      demoActive: demoActive,
+      demoEnded: demoEnded,
+      missingEmail: missingEmail,
       mrr: active.reduce(function (sum, u) { return sum + planMonthly(subView(u).plan); }, 0),
       list: members.slice(0, 250)
     },
@@ -1846,6 +1865,28 @@ return sendJson(res, 200, { ok: true, competitions: competitionRows(user) });
 return sendJson(res, 400, { ok: false, error: 'Could not delete the competition' });
 }
 }
+if (url.pathname === '/api/profile' && req.method === 'POST') {
+  if (rateLimit(accountAttempts, 'profile:' + requestIp(req), 12, 3600000)) return sendJson(res, 429, { ok: false, error: 'Too many attempts. Try again later.' });
+  try {
+    const user = ensureUser(req, res);
+    const body = await readBody(req);
+    const email = cleanEmail(body.email);
+    if (!email) return sendJson(res, 400, { ok: false, error: 'Enter a valid email.' });
+    const existing = findUserByEmail(email);
+    if (existing && existing.id !== user.id) return sendJson(res, 409, { ok: false, error: 'This email is already linked to another Kestrel account.' });
+    user.email = email;
+    user.emailCapturedAt = Date.now();
+    user.leadSource = user.leadSource || 'account';
+    if (!user.country) user.country = countryOf(req) || countryFromLocale(body.locale);
+    if (body.locale) user.locale = cleanText(body.locale, 32);
+    user.lastSeen = Date.now();
+    if (!user.firstSeen) user.firstSeen = user.createdAt || user.lastSeen;
+    saveJson(SUBS_FILE, subs);
+    return sendJson(res, 200, Object.assign(mePayload(user), { profileSaved: true }));
+  } catch (e) {
+    return sendJson(res, 400, { ok: false, error: e.message || 'Could not save your email' });
+  }
+}
 if (url.pathname === '/api/demo' && req.method === 'POST') {
   if (rateLimit(demoAttempts, 'demo:' + requestIp(req), 6, 3600000)) return sendJson(res, 429, { ok: false, error: 'Too many demo requests. Try again later.' });
   try {
@@ -1853,9 +1894,21 @@ if (url.pathname === '/api/demo' && req.method === 'POST') {
     if (subView(user).active) return sendJson(res, 409, { ok: false, error: 'Your account already has access.' });
     if (user.demoUsedAt || (user.subscription && user.subscription.plan === 'demo')) return sendJson(res, 409, { ok: false, error: 'The 7-day demo has already been used on this account. Choose a plan to continue.' });
     const body = await readBody(req);
+    const email = cleanEmail(body.email) || cleanEmail(user.email);
+    if (!email) return sendJson(res, 400, { ok: false, error: 'Enter a valid email to start the demo.' });
+    const existing = findUserByEmail(email);
+    if (existing && existing.id !== user.id) return sendJson(res, 409, { ok: false, error: 'This email is already linked to another Kestrel account.' });
     if (body.name && !user.name) user.name = cleanText(body.name, 80);
-    if (!user.country) user.country = countryOf(req);
+    const claimedCountry = String(body.country || '').trim().toUpperCase();
+    if (!user.country) user.country = countryOf(req) || countryFromLocale(body.locale) || (/^[A-Z]{2}$/.test(claimedCountry) && claimedCountry !== 'XX' && claimedCountry !== 'T1' ? claimedCountry : '');
+    user.email = email;
+    user.emailCapturedAt = Date.now();
+    user.leadSource = user.leadSource || 'demo';
+    user.locale = cleanText(body.locale, 32) || user.locale || '';
+    user.timeZone = cleanText(body.timezone, 64) || user.timeZone || '';
     const now = Date.now();
+    user.lastSeen = now;
+    if (!user.firstSeen) user.firstSeen = user.createdAt || now;
     user.demoUsedAt = now;
     user.subscription = { status: 'active', plan: 'demo', startedAt: now, renewsAt: now + DEMO_DAYS * 86400000, endsAt: now + DEMO_DAYS * 86400000, grantedBy: 'demo', demo: true, cancelAtPeriodEnd: false };
     user.request = null;

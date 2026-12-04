@@ -22,7 +22,13 @@
     if (!code || !/^[A-Z]{2}$/.test(code)) return '·';
     return String.fromCodePoint.apply(null, code.split('').map(function (c) { return 127397 + c.charCodeAt(0); }));
   }
-  function planName(id) { return id === 'demo' ? 'Demo' : id === 'founder' ? 'Founder' : id && id.indexOf('club') === 0 ? 'Club' : 'Pro'; }
+  function planName(id) {
+    if (id === 'demo') return 'Demo';
+    if (id === 'founder') return 'Founder';
+    if (id && id.indexOf('club') === 0) return 'Club';
+    if (id === 'pro-monthly' || id === 'pro-yearly') return 'Pro';
+    return 'Free';
+  }
   function statusBadge(status) {
     var label = status === 'sent' ? 'Sent' : status === 'failed' ? 'Failed' : status === 'joined' ? 'Joined' : status === 'invited' ? 'Invited' : status === 'queued' ? 'Queued' : 'New';
     return '<span class="ops-state is-' + esc(status) + '"><i></i>' + label + '</span>';
@@ -136,7 +142,7 @@
       (d.integrations.billing === 'unconfigured' && !d.integrations.stripe ? '<div class="ops-alert is-soft">' + U.icon('shield', 15) + '<div><b>Test phase — plans open automatically.</b><span>No payment is collected and no approval is required. This desk is for tracking only.</span></div></div>' : '<div class="ops-alert is-soft">' + U.icon('shield', 15) + '<div><b>' + (d.integrations.billing === 'paddle' ? 'Paddle checkout is live.' : 'Stripe checkout is live.') + '</b><span>New members pay through the hosted checkout. Test access is closed; Paddle handles card data and tax as merchant of record.</span></div></div>') +
       '</div>' +
       '<div class="ops-kpis"><div class="ops-kpi"><span>Beta requests</span><b>' + num(d.beta.total) + '</b><small>+' + num(d.beta.today) + ' today · +' + num(d.beta.week) + ' this week</small><i class="ops-spark">' + U.icon('users', 17) + '</i></div>' +
-      '<div class="ops-kpi"><span>Active members</span><b>' + num(d.members.active) + '</b><small>' + (d.integrations.billing === 'paddle' ? 'paid + test' : 'free test') + ' · ' + num(d.members.total) + ' accounts</small><i class="ops-spark is-brand">' + U.icon('crown', 17) + '</i></div>' +
+      '<div class="ops-kpi"><span>Active members</span><b>' + num(d.members.active) + '</b><small>' + num(d.members.demoActive) + ' demo active · ' + num(d.members.total) + ' accounts</small><i class="ops-spark is-brand">' + U.icon('crown', 17) + '</i></div>' +
       '<div class="ops-kpi"><span>Active today</span><b>' + num(d.members.activeToday) + '</b><small>' + num(d.traffic.visitsToday) + ' page views today</small><i class="ops-spark is-sky">' + U.icon('trendUp', 17) + '</i></div>' +
       '<div class="ops-kpi"><span>Countries</span><b>' + num(d.traffic.countries.length) + '</b><small>' + num(d.members.visitors7) + ' unique visitors this week</small><i class="ops-spark is-gold">' + U.icon('globe', 17) + '</i></div></div>' +
       '<div class="ops-grid-2"><section class="ops-card ops-chart-card"><div class="ops-card-head"><div><div class="eyebrow no-rule">Last 14 days</div><h2>Demand & traffic.</h2></div><div class="ops-legend"><span><i class="v"></i>Visits</span><span><i class="s"></i>Beta requests</span></div></div><div class="ops-chart">' + bars + '</div><div class="ops-chart-foot"><span>Daily visits</span><span>Beta list growth</span></div></section>' +
@@ -232,13 +238,21 @@
   /* ---------------- members ---------------- */
   function renderMembers(panel, d) {
     var rows = d.members.list.map(function (m) {
-      return '<tr><td><div class="ops-person"><span class="ops-init is-brand">' + esc((m.name || m.email).slice(0, 1).toUpperCase()) + '</span><div><b>' + esc(m.name || m.email.split('@')[0]) + '</b><small>' + esc(m.email) + '</small></div></div></td>' +
-        '<td><span class="ops-platform is-plan">' + planName(m.plan) + '</span></td><td>' + flag(m.country) + ' ' + esc(m.country ? country(m.country) : '—') + '</td><td><span class="ops-date">' + date(m.renewsAt) + '</span></td><td>' + (m.cancelAtPeriodEnd ? '<span class="ops-state is-queued"><i></i>Cancels</span>' : '<span class="ops-state is-active"><i></i>Active</span>') + '</td><td><div class="ops-actions"><button class="link-btn" data-copy="' + esc(m.email) + '">Copy</button></div></td></tr>';
-    }).join('') || '<tr><td colspan="6"><div class="ops-empty">No plans selected yet. Accounts open automatically when a visitor chooses a plan.</div></td></tr>';
-    panel.innerHTML = '<div class="ops-section-head"><div><div class="eyebrow no-rule">Membership</div><h2>Members.</h2><p>Plan choices, access dates and geography. Access opens automatically during the test phase; this directory is for monitoring only.</p></div><a class="btn" href="/api/admin/export">' + U.icon('download', 14) + ' Export beta CSV</a></div>' +
+      var emailText = m.email ? esc(m.email) : '<span style="color:var(--coral)">No email captured</span>';
+      var label = m.name || (m.email ? m.email.split('@')[0] : 'Anonymous demo');
+      var status = m.status === 'demo-active' ? '<span class="ops-state is-active"><i></i>Demo active</span>' :
+        m.status === 'demo-ended' ? '<span class="ops-state is-queued"><i></i>Demo ended</span>' :
+        m.cancelAtPeriodEnd ? '<span class="ops-state is-queued"><i></i>Cancels</span>' :
+        m.active ? '<span class="ops-state is-active"><i></i>Active</span>' :
+        '<span class="ops-state is-queued"><i></i>Free</span>';
+      return '<tr><td><div class="ops-person"><span class="ops-init is-brand">' + esc(label.slice(0, 1).toUpperCase()) + '</span><div><b>' + esc(label) + '</b><small>' + emailText + '</small></div></div></td>' +
+        '<td><span class="ops-platform is-plan">' + planName(m.plan) + '</span></td><td>' + (m.country ? flag(m.country) + ' ' + esc(country(m.country)) : '<span style="color:var(--muted)">Unknown</span>') + '</td><td><span class="ops-date">' + (m.renewsAt ? date(m.renewsAt) : '—') + '</span></td><td>' + status + '</td><td><div class="ops-actions">' + (m.email ? '<button class="link-btn" data-copy="' + esc(m.email) + '">Copy</button>' : '<span class="ops-date">—</span>') + '</div></td></tr>';
+    }).join('') || '<tr><td colspan="6"><div class="ops-empty">No accounts yet. A demo or plan opens an account automatically.</div></td></tr>';
+    panel.innerHTML = '<div class="ops-section-head"><div><div class="eyebrow no-rule">Membership</div><h2>All accounts.</h2><p>Every identified account, including demos, with contact, plan, country and access dates. Access opens automatically; this directory is for monitoring only.</p></div><a class="btn" href="/api/admin/export">' + U.icon('download', 14) + ' Export beta CSV</a></div>' +
+      (d.members.missingEmail ? '<div class="ops-alert is-soft">' + U.icon('mail', 15) + '<div><b>' + num(d.members.missingEmail) + ' account' + (d.members.missingEmail === 1 ? '' : 's') + ' without an email.</b><span>These accounts started before email was required. They stay visible here; ask the member to add an email from their account page.</span></div></div>' : '') +
       '<div class="ops-grid-2 is-top"><section class="ops-card"><div class="eyebrow no-rule">Tracking only</div><h2>No manual approval.</h2><p class="acct-muted">Plans open the workbench automatically during the free test phase. This console is read-only for access; use it to monitor demand, accounts and delivery.</p></section>' +
-      '<section class="ops-card ops-summary-card"><div class="eyebrow no-rule">Member pulse</div><div class="ops-big">' + num(d.members.active) + '<small>active</small></div><div class="ops-system"><div><span>Accounts seen</span><b>' + num(d.members.total) + '</b></div><div><span>Test access</span><b>Free</b></div><div><span>Active today</span><b>' + num(d.members.activeToday) + '</b></div><div><span>Visitors this week</span><b>' + num(d.members.visitors7) + '</b></div></div></section></div>' +
-      '<section class="ops-card ops-table-card"><div class="ops-card-head"><div><div class="eyebrow no-rule">Active plans</div><h2>Member directory.</h2></div><span class="badge">' + num(d.members.active) + ' active</span></div><div class="ops-table-wrap"><table class="ops-table"><thead><tr><th>Member</th><th>Plan</th><th>Country</th><th>Renews</th><th>Status</th><th>Actions</th></tr></thead><tbody>' + rows + '</tbody></table></div></section>';
+      '<section class="ops-card ops-summary-card"><div class="eyebrow no-rule">Member pulse</div><div class="ops-big">' + num(d.members.active) + '<small>active</small></div><div class="ops-system"><div><span>All accounts</span><b>' + num(d.members.total) + '</b></div><div><span>Demo active</span><b>' + num(d.members.demoActive) + '</b></div><div><span>Demo ended</span><b>' + num(d.members.demoEnded) + '</b></div><div><span>Missing email</span><b>' + num(d.members.missingEmail) + '</b></div><div><span>Active today</span><b>' + num(d.members.activeToday) + '</b></div><div><span>Visitors this week</span><b>' + num(d.members.visitors7) + '</b></div></div></section></div>' +
+      '<section class="ops-card ops-table-card"><div class="ops-card-head"><div><div class="eyebrow no-rule">All accounts</div><h2>Member directory.</h2></div><span class="badge">' + num(d.members.active) + ' active · ' + num(d.members.total) + ' shown</span></div><div class="ops-table-wrap"><table class="ops-table"><thead><tr><th>Member</th><th>Plan</th><th>Country</th><th>Access</th><th>Status</th><th>Actions</th></tr></thead><tbody>' + rows + '</tbody></table></div></section>';
     panel.onclick = function (e) {
       var c = e.target.closest('[data-copy]'); if (c) return copy(c.getAttribute('data-copy'));
     };
