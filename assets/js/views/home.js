@@ -10,6 +10,10 @@
     var editorial = KD.players.filter(function (p) { return p.spotlight; })
       .sort(function (a, b) { return a.spotlight - b.spotlight; }).slice(0, 3);
     if (editorial.length === 3) return editorial;
+    var featured = ['Lamine Yamal', 'Arda Güler', 'Jude Bellingham'].map(function (name) {
+      return KD.players.find(function (p) { return p.n === name; });
+    }).filter(Boolean);
+    if (featured.length === 3) return featured;
     var seen = {};
     var out = [];
     var pool = KD.players.filter(function (p) { return p.min >= 600; });
