@@ -24,6 +24,11 @@
   function teamShort(t) { return t.short || t.name || '—'; }
   function posLabel(p) { return p.pos || p.g || '—'; }
   function delta(v, digits) { return (v > 0 ? '+' : '') + v.toFixed(digits == null ? 1 : digits); }
+  function ordinal(n) {
+    var m = Math.round(n) % 100;
+    if (m >= 11 && m <= 13) return Math.round(n) + 'th';
+    return Math.round(n) + ({ 1: 'st', 2: 'nd', 3: 'rd' }[m % 10] || 'th');
+  }
 
   P.tableFor = function (lg) {
     if (!lg) return [];
@@ -222,7 +227,7 @@
 
   function peerBar(v) {
     var pct = v.valuePct == null ? v.projKs : v.valuePct;
-    return '<div class="pp-peer"><div class="pp-peer-top"><span>Peer position</span><b>' + Math.round(pct) + 'th</b></div>' +
+    return '<div class="pp-peer"><div class="pp-peer-top"><span>Peer position</span><b>' + ordinal(pct) + '</b></div>' +
       '<div class="pp-peer-bar"><i style="width:' + pct.toFixed(1) + '%"></i><em style="left:' + pct.toFixed(1) + '%"></em></div></div>';
   }
 
