@@ -16,6 +16,9 @@
 
   /* ============================ predictions ============================ */
   KV.predictions = function (ctx) {
+    var KPRED = global.KPRED;
+    var view = ctx.q.get('view') || (ctx.q.get('league') ? 'matches' : 'players');
+    if (view !== 'matches' && KPRED) return KPRED.page(ctx, view);
     var league = Number(ctx.q.get('league') || 0);
     var rows = KD.upcoming.filter(function (f) { return !league || f.l === league; })
       .map(function (f) { return { f: f, p: KD.predict(f.h, f.a, f.l) }; })
@@ -32,7 +35,7 @@
       crumb([{ label: 'Kestrel', href: '#/' }, { label: 'Predictions' }]) +
       '<div class="head-row"><div><h1>The model board.</h1><p class="sub">Independent Poisson goals, calibrated per competition. Probabilities are not certainties — they are a disciplined starting point.</p></div>' +
       '<div class="head-actions"><select class="select" id="pLeague" style="min-width:230px"><option value="0">All competitions</option>' +
-      KD.leagues.map(function (l) { return '<option value="' + l.id + '"' + (l.id === league ? ' selected' : '') + '>' + U.esc(l.name) + '</option>'; }).join('') + '</select></div></div></div></div>' +
+      KD.leagues.map(function (l) { return '<option value="' + l.id + '"' + (l.id === league ? ' selected' : '') + '>' + U.esc(l.name) + '</option>'; }).join('') + '</select></div></div>' + (KPRED ? KPRED.tabs('matches', league) : '') + '</div></div>' +
       '<div class="shell" style="padding-top:24px">' +
       '<div class="kpi-grid" data-reveal>' +
       UI.kpi('Fixtures modelled', U.num(rows.length), 'Upcoming matches in scope') +
@@ -66,7 +69,7 @@
       mount: function (root) {
         var sel = U.$('#pLeague', root);
         sel.addEventListener('change', function () {
-          location.hash = '/predictions' + (sel.value !== '0' ? '?league=' + sel.value : '');
+          location.hash = '#/predictions?view=matches' + (sel.value !== '0' ? '&league=' + sel.value : '');
         });
       }
     };
