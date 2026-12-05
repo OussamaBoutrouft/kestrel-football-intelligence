@@ -1,0 +1,23 @@
+name: Keep Kestrel warm
+
+# Render's free web service sleeps after inactivity, which makes the first
+# visit slow. This scheduled ping keeps the service warm without changing
+# the application or its data. For a guaranteed cold-start-free setup, use
+# a paid always-on Render instance instead.
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ping Kestrel health endpoint
+        run: |
+          curl -fsS --max-time 120 --retry 3 --retry-delay 20 \
+            https://kestrel-football-intelligence.onrender.com/api/health
