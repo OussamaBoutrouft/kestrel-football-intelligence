@@ -1,0 +1,65 @@
+/* ==========================================================================
+   KESTREL — advanced metric lab
+   ========================================================================== */
+.km-section { padding-top: 46px; }
+.km-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; margin-bottom: 18px; }
+.km-head h2 { margin: 7px 0 8px; font-family: var(--font-display); font-size: clamp(28px, 4vw, 44px); line-height: 1.03; letter-spacing: -.045em; }
+.km-head p { max-width: 650px; margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.6; }
+.km-badge { display: inline-flex; align-items: center; gap: 7px; flex: 0 0 auto; padding: 8px 11px; border: 1px solid var(--line); border-radius: 999px; color: var(--text-2); background: var(--surface); font: 500 10px/1 var(--font-mono); letter-spacing: .05em; white-space: nowrap; }
+.km-badge i { width: 6px; height: 6px; border-radius: 50%; background: var(--brand); box-shadow: 0 0 12px var(--brand); }
+.km-top { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr); gap: var(--gap); }
+.km-index-card, .km-read-card, .km-table-card { overflow: hidden; }
+.km-index-card .card-head, .km-read-card .card-head, .km-table-card .card-head { align-items: flex-start; }
+.km-sub { margin: 5px 0 0; color: var(--muted); font-size: 10.5px; line-height: 1.5; }
+.km-sub b { color: var(--text); font-family: var(--font-display); font-size: 15px; }
+.km-cols { height: 238px; padding: 8px 18px 16px; }
+.km-read-body { padding: 16px 18px 18px; }
+.km-read-body > p { margin: 0; color: var(--text-2); font-size: 13px; line-height: 1.65; }
+.km-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 16px; }
+.km-chips span { padding: 6px 8px; border: 1px solid color-mix(in srgb, var(--brand) 34%, var(--line)); border-radius: 999px; color: var(--text-2); background: color-mix(in srgb, var(--brand) 9%, var(--surface)); font: 500 9.5px/1 var(--font-mono); }
+.km-chips span b { color: var(--brand); }
+.km-chips span.is-low { border-color: color-mix(in srgb, var(--gold) 34%, var(--line)); background: color-mix(in srgb, var(--gold) 9%, var(--surface)); }
+.km-chips span.is-low b { color: var(--gold); }
+.km-read-foot { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-top: 22px; padding-top: 14px; border-top: 1px solid var(--line); color: var(--muted); font: 500 9px/1.2 var(--font-mono); letter-spacing: .08em; text-transform: uppercase; }
+.km-read-foot b { color: var(--text); font-family: var(--font-display); font-size: 30px; line-height: 1; letter-spacing: -.05em; }
+.km-read-foot b small { color: var(--muted); font: 500 9px/1 var(--font-mono); letter-spacing: 0; }
+.km-table-card { margin-top: var(--gap); }
+.km-table-wrap { max-height: 640px; }
+.km-table { min-width: 660px; }
+.km-table th { position: sticky; top: 0; z-index: 2; background: var(--surface); }
+.km-table td { vertical-align: top; padding-top: 13px; padding-bottom: 13px; }
+.km-table td:first-child { min-width: 250px; max-width: 470px; }
+.km-table .km-cat-row td { padding: 18px 14px 8px; border-bottom: 1px solid var(--line); color: var(--brand); background: color-mix(in srgb, var(--brand) 3%, var(--surface)); font: 600 9.5px/1 var(--font-mono); letter-spacing: .14em; text-transform: uppercase; }
+.km-metric-name { color: var(--text); font-size: 12px; font-weight: 600; }
+.km-metric-desc { max-width: 440px; margin-top: 4px; color: var(--muted); font-size: 10px; line-height: 1.45; }
+.km-pct { display: flex; align-items: center; justify-content: flex-end; gap: 9px; }
+.km-pct .mono { min-width: 22px; color: var(--muted); font-size: 9.5px; text-align: right; }
+.km-pct i { display: block; width: 66px; height: 4px; overflow: hidden; border-radius: 4px; background: var(--surface-3); }
+.km-pct i b { display: block; height: 100%; border-radius: inherit; background: var(--brand); }
+.km-note { padding: 14px 18px 16px; border-top: 1px solid var(--line); color: var(--muted); background: var(--surface-2); font-size: 10px; line-height: 1.6; }
+.km-note b { color: var(--text-2); }
+html[dir='rtl'] .km-head { align-items: flex-start; }
+html[dir='rtl'] .km-read-foot { flex-direction: row-reverse; }
+@media (max-width: 900px) {
+  .km-top { grid-template-columns: 1fr; }
+  .km-cols { height: 220px; }
+}
+@media (max-width: 620px) {
+  .km-section { padding-top: 34px; }
+  .km-head { display: block; }
+  .km-badge { margin-top: 14px; }
+  .km-table { min-width: 0; font-size: 9.5px; }
+  .km-table th, .km-table td { padding-left: 7px; padding-right: 7px; }
+  .km-table td:first-child { min-width: 0; max-width: none; }
+  .km-table-wrap { max-height: none; }
+  .km-metric-desc { display: none; }
+  .km-metric-name { font-size: 10.5px; line-height: 1.25; }
+  .km-cols { height: 200px; padding-left: 10px; padding-right: 10px; }
+  .km-pct { gap: 5px; }
+  .km-pct i { width: 34px; }
+  .km-pct .mono { min-width: 17px; font-size: 8.5px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .km-cols .kx-col-track i { height: calc(var(--kx) * 1%) !important; }
+  .km-cols .kx-col-val { opacity: 1 !important; transform: none !important; }
+}

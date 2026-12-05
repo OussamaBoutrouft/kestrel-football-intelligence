@@ -3,7 +3,7 @@
    ========================================================================== */
 (function (global) {
   'use strict';
-  var U = global.KIT, KD = global.KD, UI = global.KUI, VIZ = global.KVIZ;
+  var U = global.KIT, KD = global.KD, UI = global.KUI, VIZ = global.KVIZ, KMET = global.KMET;
   var KV = global.KV = global.KV || {};
 
   function crumb(items) {
@@ -380,6 +380,7 @@
       }).join('') + '</div></div>' +
       '</div></div></div>' +
       (VIZ ? '<div class="shell kx-shell">' + VIZ.phaseSection(p) + '</div>' : '') +
+      (KMET ? '<div class="shell km-shell">' + KMET.playerSection(p) + '</div>' : '') +
       (VIZ ? '<div class="shell kv-deep-shell">' + VIZ.playerDive(p) + '</div>' : '');
 
     return {
@@ -604,6 +605,7 @@
     ['val', 'Market value (€m)', function (p) { return p.val || 0; }, function (v) { return '€' + v.toFixed(0) + 'm'; }],
     ['min', 'Minutes', function (p) { return p.min; }, function (v) { return v.toFixed(0); }]
   ];
+  if (KMET && KMET.discovery) METRICS = METRICS.concat(KMET.discovery());
   function metric(k) { return METRICS.find(function (m) { return m[0] === k; }) || METRICS[0]; }
 
   KV.discover = function (ctx) {
