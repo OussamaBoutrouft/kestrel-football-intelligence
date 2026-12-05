@@ -1,6 +1,21 @@
 /* ==========================================================================
    KESTREL — advanced metric lab
    ========================================================================== */
+.km-profile-card .card-head { align-items: center; }
+.km-profile-list { padding: 4px 18px 10px; }
+.km-profile-row { display: grid; grid-template-columns: minmax(0, 1fr) auto 48px; align-items: center; gap: 9px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.km-profile-row:last-child { border-bottom: 0; }
+.km-profile-label { display: flex; align-items: baseline; gap: 7px; min-width: 0; }
+.km-profile-label span { overflow: hidden; color: var(--text-2); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.km-profile-label small { flex: 0 0 auto; color: var(--muted); font: 500 8px/1 var(--font-mono); }
+.km-profile-row > b { color: var(--text); font-family: var(--font-display); font-size: 15px; font-weight: 600; letter-spacing: -.03em; white-space: nowrap; }
+.km-profile-row > i { display: block; height: 4px; overflow: hidden; border-radius: 4px; background: var(--surface-3); }
+.km-profile-row > i em { display: block; height: 100%; border-radius: inherit; background: var(--brand); }
+.km-profile-foot { padding: 2px 18px 13px; color: var(--muted); font: 500 8.5px/1.4 var(--font-mono); }
+@media (max-width: 620px) {
+  .km-profile-list { padding-left: 14px; padding-right: 14px; }
+  .km-profile-foot { padding-left: 14px; padding-right: 14px; }
+}
 .km-section { padding-top: 46px; }
 .km-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; margin-bottom: 18px; }
 .km-head h2 { margin: 7px 0 8px; font-family: var(--font-display); font-size: clamp(28px, 4vw, 44px); line-height: 1.03; letter-spacing: -.045em; }

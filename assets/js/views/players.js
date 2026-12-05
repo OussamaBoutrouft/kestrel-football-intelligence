@@ -372,6 +372,8 @@
       '<div class="xi-stat"><span>Market value</span><b>' + U.money(p.val) + '</b></div>' +
       '</div></div>' +
 
+      (KMET ? KMET.profileCard(p) : '') +
+
       '<div class="card" data-reveal style="--i:4"><div class="card-head"><h3>Similar profiles</h3><span class="badge">Cosine</span></div><div style="padding:6px 18px 14px">' +
       similar.map(function (s) {
         return '<a class="sim-row" href="#/player/' + s.p.id + '">' + UI.photo(s.p, 'face') +

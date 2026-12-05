@@ -277,6 +277,23 @@
     return { top: top, low: low, text: first + ' ranks highest for ' + topTxt + '. The lower-percentile areas are ' + lowTxt + '.' };
   }
 
+  KMET.profileCard = function (p) {
+    var c = compute(p);
+    var keys = isGK(p) ? ['savepct', 'cs_rate', 'pc90', 'prog90', 'aer90', 'avail'] : ['g_xg', 'kp90', 'prog90', 'def90', 'duel', 'avail'];
+    var rows = keys.map(function (key) {
+      var d = null;
+      for (var i = 0; i < c.defs.length; i++) if (c.defs[i].key === key) { d = c.defs[i]; break; }
+      if (!d) return '';
+      var v = c.vals[key];
+      var shown = v.p90 != null ? v.p90 : v.season;
+      return '<div class="km-profile-row" title="' + U.esc(d.desc) + '"><div class="km-profile-label"><span>' + U.esc(d.label) + '</span><small>p' + v.score + '</small></div>' +
+        '<b>' + (shown == null ? '—' : d.fmt(shown)) + '</b><i><em style="width:' + v.score + '%"></em></i></div>';
+    }).join('');
+    return '<div class="card km-profile-card" data-reveal style="--i:4"><div class="card-head"><h3>Advanced metrics</h3><span class="badge">' + c.defs.length + ' model metrics</span></div>' +
+      '<div class="km-profile-list">' + rows + '</div>' +
+      '<div class="km-profile-foot">Percentiles vs ' + c.pool.length + ' qualified ' + U.esc(String(p.pos || p.g).toUpperCase()) + ' peers · full ledger below</div></div>';
+  };
+
   KMET.playerSection = function (p) {
     var c = compute(p), lg = KD.league(p.l) || { short: 'League', season: '' }, read = scoutRead(p, c);
     var isKeeper = isGK(p), nMetrics = c.defs.length;
