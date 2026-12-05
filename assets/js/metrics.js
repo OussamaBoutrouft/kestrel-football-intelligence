@@ -32,7 +32,7 @@
   function teamInfo(p) {
     var key = p.t + ':' + p.l;
     if (TEAM[key]) return TEAM[key];
-    var row = null, rows = KD.table(p.l) || [];
+    var row = null, rows = (KD.table && KD.table(p.l)) || [];
     for (var i = 0; i < rows.length; i++) if (Number(rows[i].id) === Number(p.t)) { row = rows[i]; break; }
     var games = row ? n(row.pl) : 0, gf = row ? n(row.gf) : 0;
     if ((!games || !gf) && KD.fixturesByTeam) {
@@ -278,7 +278,7 @@
   }
 
   KMET.playerSection = function (p) {
-    var c = compute(p), lg = KD.league(p.l), read = scoutRead(p, c);
+    var c = compute(p), lg = KD.league(p.l) || { short: 'League', season: '' }, read = scoutRead(p, c);
     var isKeeper = isGK(p), nMetrics = c.defs.length;
     var cols = c.indices.list.map(function (ix, i) {
       return '<div class="kx-col" style="--kx:' + ix.score + ';--kx-delay:' + (i * 55) + 'ms;--kx-c:' + ix.color + '">' +
