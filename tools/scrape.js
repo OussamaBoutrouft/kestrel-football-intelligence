@@ -268,7 +268,7 @@ const slotOf = p => POS_SLOT[p] || (p === 'GK' ? 'GK' : 'CM');
   console.log('   leagues: ' + leagues.length + ', fixtures: ' + fixtures.length + ', teams: ' + teamIds.size);
   /* A scheduled refresh must never replace a complete dataset with a partial
      one when the feed is unreachable: refuse to publish a regression. */
-  const MIN_LEAGUES = 24;
+  const MIN_LEAGUES = 33;
   if (leagues.length < MIN_LEAGUES) {
     console.error('   ! feed returned ' + leagues.length + '/' + LEAGUE_IDS.length + ' competitions (reached ' + reached + ') - dataset left untouched');
     process.exit(2);
@@ -630,7 +630,9 @@ const slotOf = p => POS_SLOT[p] || (p === 'GK' ? 'GK' : 'CM');
     leagues: leagues.length,
     teams: teams.length,
     players: players.length,
-    season: leagues[0] ? leagues[0].season : ''
+    season: leagues[0] ? leagues[0].season : '',
+    live: liveCounts,
+    world: worldState
   };
 
   const chunks = [];
@@ -642,6 +644,24 @@ const slotOf = p => POS_SLOT[p] || (p === 'GK' ? 'GK' : 'CM');
     fs.writeFileSync(tmp, body);
     fs.renameSync(tmp, file);
   };
+
+  /* Preserve the world layer: competitions built from public archives are
+     appended after the live scrape so a feed refresh never drops them. */
+  const liveCounts = { leagues: leagues.length, teams: teams.length, players: players.length, fixtures: fixtures.length };
+  const worldState = { leagues: leagues.length, teams: teams.length, players: players.length, fixtures: fixtures.length };
+  try {
+    const world = require('./world-build.js');
+    const ofb = require('./openfootball.js');
+    const archives = await ofb.loadArchives();
+    const pools = await world.loadPlayerPools();
+    const built = [];
+    archives.forEach(function (a) { if (a.ok && a.matches.length >= 30) built.push(world.buildCompetition(a.key, a, pools)); });
+    const added = world.mergeInto({ leagues: leagues, teams: teams, players: players, fixtures: fixtures }, built);
+    Object.keys(worldState).forEach(function (k) { worldState[k] = { live: liveCounts[k], added: added[k], total: { leagues: leagues, teams: teams, players: players, fixtures: fixtures }[k].length }; });
+    console.log('   world layer: +' + added.leagues + ' competitions, +' + added.teams + ' teams, +' + added.players + ' players, +' + added.fixtures + ' fixtures');
+  } catch (e) {
+    console.error('   ! world layer skipped: ' + (e && e.message));
+  }
 
   /* Publish chunks first, then the descriptor. A reader never sees a manifest
      that points at a file that has not been written yet. */

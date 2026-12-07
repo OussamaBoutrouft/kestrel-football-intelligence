@@ -560,14 +560,18 @@ function startDataRefresh(trigger) {
 let matchProc = null;
 let matchLastAt = 0;
 const MATCH_MIN_MS = Math.max(5, Number(process.env.KESTREL_MATCH_MINUTES || 10) || 10) * 60e3;
-function runMatchRefresh() {
-  if (!AUTO_REFRESH || matchProc) return false;
-  if (Date.now() - matchLastAt < MATCH_MIN_MS) return false;
+function runTool(script, args) {
+  return spawn(process.execPath, [path.join(ROOT, 'tools', script)].concat(args || []), {
+    cwd: ROOT, stdio: ['ignore', 'ignore', fs.openSync(REFRESH_LOG, 'a')], windowsHide: true
+  });
+}
+function runMatchRefresh(force) {
+  if (matchProc) return false;
+  if (!force && !AUTO_REFRESH) return false;
+  if (!force && Date.now() - matchLastAt < MATCH_MIN_MS) return false;
   matchLastAt = Date.now();
   try {
-    const child = spawn(process.execPath, [path.join(ROOT, 'tools', 'match-refresh.js')], {
-      cwd: ROOT, stdio: ['ignore', 'ignore', fs.openSync(REFRESH_LOG, 'a')], windowsHide: true
-    });
+    const child = runTool('match-refresh.js');
     matchProc = child;
     child.on('exit', () => { matchProc = null; });
     child.on('error', () => { matchProc = null; });
@@ -577,8 +581,31 @@ function runMatchRefresh() {
     return false;
   }
 }
+/* World archives: OpenFootball seasons are refreshed on their own schedule.
+   The job rebuilds competitions only from public archives and never rewrites
+   the FotMob dataset, so a feed outage cannot degrade the product. */
+let worldProc = null;
+let worldLastAt = Number(process.env.KESTREL_WORLD_LAST || 0);
+const WORLD_MIN_MS = Math.max(30, Number(process.env.KESTREL_WORLD_MINUTES || 120) || 120) * 60e3;
+function runWorldRefresh(force) {
+  if (worldProc) return false;
+  if (!force && !AUTO_REFRESH) return false;
+  if (!force && Date.now() - worldLastAt < WORLD_MIN_MS) return false;
+  worldLastAt = Date.now();
+  try {
+    const overlay = runTool('world-overlay.js');
+    worldProc = overlay;
+    overlay.on('exit', () => { worldProc = null; });
+    overlay.on('error', () => { worldProc = null; });
+    return true;
+  } catch (e) {
+    worldProc = null;
+    return false;
+  }
+}
 function maybeRefresh() {
-  runMatchRefresh();
+  runMatchRefresh(false);
+  runWorldRefresh(false);
   if (!AUTO_REFRESH || refreshProc) return;
   if (dataAgeHours() < REFRESH_HOURS) return;
   /* Safety net: a full squad re-scrape only runs when the host environment
@@ -1624,11 +1651,8 @@ if (url.pathname === '/api/health') return sendJson(res, 200, { ok: true, app: '
     return sendJson(res, 200, { ok: true, started, status: refreshStatus() });
   }
   if (url.pathname === '/api/live') return liveRoute(req, res, url);
-  if (url.pathname === '/api/_extprobe') {
-    const target = String(url.searchParams.get('u') || '');
-    if (!/^https:\/\/api\.sofascore\.com\//.test(target)) return sendJson(res, 400, { ok: false });
-    try { const r = await fetch(target, { headers: { 'User-Agent': 'Mozilla/5.0', Accept: 'application/json', Referer: 'https://www.sofascore.com/' } }); const t = await r.text(); return sendJson(res, 200, { ok: true, status: r.status, len: t.length, sample: t.slice(0, 400) }); }
-    catch (e) { return sendJson(res, 200, { ok: false, error: String(e.message).slice(0, 160) }); }
+  if (url.pathname === '/api/world-overlay') {
+    return sendJson(res, 200, { ok: true, started: runWorldRefresh(true), status: refreshStatus() });
   }
   if (url.pathname === '/api/me') {
     const user = ensureUser(req, res);

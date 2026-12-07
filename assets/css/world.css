@@ -1,0 +1,50 @@
+/* ==========================================================================
+   KESTREL — World coverage
+   ========================================================================== */
+.wc-regions { display: grid; gap: 18px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.wc-region { border: 1px solid var(--line); border-radius: var(--r-lg, 18px); background: var(--surface); padding: 20px 22px; }
+.wc-region-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.wc-region-head h3 { font-family: var(--font-display); font-size: 20px; font-weight: 600; letter-spacing: -.04em; }
+.wc-bar { position: relative; height: 4px; margin-top: 14px; border-radius: 99px; background: color-mix(in srgb, var(--text) 8%, transparent); overflow: hidden; }
+.wc-bar > i { position: absolute; inset: 0 auto 0 0; border-radius: 99px; background: linear-gradient(90deg, var(--brand), color-mix(in srgb, var(--brand) 45%, transparent)); }
+.wc-legend { display: flex; gap: 14px; margin-top: 10px; font: 500 11px/1 var(--font-mono); color: var(--muted, var(--text-dim)); letter-spacing: .02em; }
+.wc-legend i.dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; }
+.wc-legend i.dot.live { background: var(--brand); }
+.wc-legend i.dot.archive { background: color-mix(in srgb, var(--text) 30%, transparent); }
+.wc-region-body { margin-top: 16px; display: grid; gap: 4px; }
+.wc-row { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 6px 12px; padding: 10px 0; border-top: 1px solid color-mix(in srgb, var(--text) 7%, transparent); text-decoration: none; color: inherit; transition: opacity .2s; }
+.wc-row:hover { opacity: .82; }
+.wc-name b { display: block; font-size: 13.5px; font-weight: 600; letter-spacing: -.01em; }
+.wc-name small { display: block; margin-top: 3px; font: 500 10.5px/1 var(--font-mono); color: var(--muted, var(--text-dim)); text-transform: uppercase; letter-spacing: .06em; }
+.wc-tag { align-self: start; padding: 4px 8px; border-radius: 99px; font: 600 8.5px/1 var(--font-mono); letter-spacing: .08em; text-transform: uppercase; background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--muted, var(--text-dim)); }
+.wc-tag.live { background: color-mix(in srgb, var(--brand) 14%, transparent); color: var(--brand); }
+.wc-num b { display: block; font-family: var(--font-display); font-size: 15px; font-weight: 600; letter-spacing: -.03em; }
+.wc-num small { display: block; font: 500 9.5px/1.2 var(--font-mono); color: var(--muted, var(--text-dim)); text-transform: uppercase; letter-spacing: .06em; }
+.wc-next { grid-column: 1 / -1; font-size: 11.5px; color: var(--muted, var(--text-dim)); }
+.wc-table { display: grid; gap: 0; }
+.wc-table .wc-row { grid-template-columns: minmax(0,1.5fr) auto repeat(4, minmax(0,.5fr)); align-items: center; padding: 12px 6px; }
+.wc-table .wc-row:hover { background: color-mix(in srgb, var(--text) 4%, transparent); }
+.wc-table .wc-next { grid-column: 1 / -1; margin-top: 4px; }
+.wc-chain { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); }
+.wc-step { display: flex; gap: 12px; padding: 16px 18px; border: 1px solid var(--line); border-radius: var(--r-lg, 16px); background: var(--surface); }
+.wc-step > span { flex: none; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; background: color-mix(in srgb, var(--brand) 14%, transparent); color: var(--brand); font: 700 11px/1 var(--font-mono); }
+.wc-step h4 { font-size: 13px; font-weight: 650; letter-spacing: -.01em; }
+.wc-step p { margin-top: 5px; font-size: 12px; line-height: 1.55; color: var(--muted, var(--text-dim)); }
+.wc-step code { font-family: var(--font-mono); font-size: 10.5px; padding: 1px 4px; border-radius: 4px; background: color-mix(in srgb, var(--text) 7%, transparent); }
+.wc-feed { display: grid; gap: 6px; }
+.wc-feed-row { display: grid; grid-template-columns: minmax(0,.9fr) minmax(0,1fr) auto minmax(0,1fr) auto; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: inherit; text-decoration: none; font-size: 12.5px; transition: transform .2s, border-color .2s; }
+.wc-feed-row:hover { transform: translateX(2px); border-color: var(--brand-line, var(--line)); }
+.wc-feed-lg { font: 500 10px/1.3 var(--font-mono); color: var(--muted, var(--text-dim)); text-transform: uppercase; letter-spacing: .05em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wc-feed-t { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wc-feed-t.a { text-align: right; }
+.wc-feed-s { font-family: var(--font-display); font-size: 14px; letter-spacing: -.02em; }
+.wc-feed-st { font: 600 9px/1 var(--font-mono); text-transform: uppercase; letter-spacing: .08em; padding: 4px 8px; border-radius: 99px; background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--muted, var(--text-dim)); }
+.wc-feed-st.live { background: color-mix(in srgb, var(--brand) 16%, transparent); color: var(--brand); }
+.wc-feed-st.ft { background: color-mix(in srgb, var(--text) 12%, transparent); }
+@media (max-width: 900px) {
+  .wc-regions { grid-template-columns: minmax(0, 1fr); }
+  .wc-table .wc-row { grid-template-columns: minmax(0,1fr) auto; }
+  .wc-table .wc-num { display: none; }
+  .wc-feed-row { grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); }
+  .wc-feed-lg, .wc-feed-st { display: none; }
+}

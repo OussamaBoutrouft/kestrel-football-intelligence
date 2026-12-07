@@ -7,7 +7,9 @@
     "start": "node server.js",
     "scrape": "node tools/scrape.js",
     "scrape:fresh": "node tools/scrape.js --fresh",
-    "revalue": "node tools/revalue.js --write"
+    "revalue": "node tools/revalue.js --write",
+    "world": "node tools/world-refresh.js",
+    "world:overlay": "node tools/world-overlay.js"
   },
   "engines": {
     "node": ">=18"
