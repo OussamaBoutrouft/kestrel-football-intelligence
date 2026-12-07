@@ -12,7 +12,9 @@
 .wc-legend i.dot.live { background: var(--brand); }
 .wc-legend i.dot.archive { background: color-mix(in srgb, var(--text) 30%, transparent); }
 .wc-region-body { margin-top: 16px; display: grid; gap: 4px; }
-.wc-row { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 6px 12px; padding: 10px 0; border-top: 1px solid color-mix(in srgb, var(--text) 7%, transparent); text-decoration: none; color: inherit; transition: opacity .2s; }
+.wc-row { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 4px 12px; padding: 11px 0; border-top: 1px solid color-mix(in srgb, var(--text) 7%, transparent); text-decoration: none; color: inherit; transition: opacity .2s; }
+.wc-region .wc-row { grid-template-columns: minmax(0,1fr) auto auto auto auto auto; align-items: center; }
+.wc-region .wc-next { grid-column: 3 / -1; }
 .wc-row:hover { opacity: .82; }
 .wc-name b { display: block; font-size: 13.5px; font-weight: 600; letter-spacing: -.01em; }
 .wc-name small { display: block; margin-top: 3px; font: 500 10.5px/1 var(--font-mono); color: var(--muted, var(--text-dim)); text-transform: uppercase; letter-spacing: .06em; }
