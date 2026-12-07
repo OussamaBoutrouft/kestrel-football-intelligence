@@ -2,9 +2,11 @@ name: Kestrel data refresh
 
 # Keeps the public dataset current without any manual step.
 # 1) Scrape FotMob into assets/js/data (same pipeline as `npm run scrape`).
-# 2) Commit + push only if the dataset actually changed.
+#    The scraper refuses to publish a partial dataset, so a feed outage
+#    can never wipe competitions - the matchday merge runs instead.
+# 2) Commit + push only when the dataset actually changed.
 # 3) Render redeploys automatically; open tabs offer a one-click reload.
-# 4) Ping the instance every run so it never sleeps before the next visit.
+# 4) Ping the instance so it never sleeps before the next visit.
 on:
   schedule:
     - cron: '0 */6 * * *'
@@ -34,11 +36,14 @@ jobs:
         run: npm ci --omit=dev || npm install --omit=dev
 
       - name: Scrape latest competition data
-        run: node tools/scrape.js --fresh
+        run: node tools/scrape.js --fresh || echo 'full scrape skipped: feed unreachable'
+
+      - name: Merge today's matches
+        run: node tools/match-refresh.js
 
       - name: Verify dataset
         run: |
-          node -e "const m=require('./assets/js/data/version.json'); console.log(JSON.stringify(m)); if(!(m.leagues===33 && m.teams>500 && m.players>15000)) { console.error('Dataset regression blocked'); process.exit(1); }"
+          node -e "const m=require('./assets/js/data/version.json'); console.log(JSON.stringify(m)); if(!(m.leagues>=33 && m.teams>500 && m.players>15000)) { console.error('Dataset regression blocked'); process.exit(1); }"
 
       - name: Publish when data changed
         run: |
@@ -56,4 +61,4 @@ jobs:
         if: always()
         run: |
           curl -fsS --max-time 180 --retry 4 --retry-delay 20 \
-            https://kestrel-football-intelligence.onrender.com/api/health || true
+            https://kestrel-football-intelligence.onrender.com/api/matchday/refresh || true

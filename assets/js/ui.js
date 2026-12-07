@@ -137,14 +137,25 @@
       '</div>' + bar + '</div>';
   };
 
-  UI.liveBand = function (list) {
-    list = (list || []).filter(function (f) { return f && f.live; }).slice(0, 5);
+  UI.liveBand = function (list, extra) {
+    list = (list || []).filter(function (f) { return f && f.live; });
+    /* Matches carried by the public feed but absent from the indexed fixture
+       list (playoff ties) are rendered with the same shape. */
+    (extra || []).forEach(function (m) {
+      if (!m || m.state !== 'live') return;
+      list.push({
+        id: m.id, l: m.l, live: true, minute: m.minute || '',
+        h: m.h && m.h.id, a: m.a && m.a.id,
+        hg: m.h ? m.h.score : null, ag: m.a ? m.a.score : null
+      });
+    });
+    list = list.slice(0, 5);
     if (!list.length) return '';
     return '<div class="live-band" data-live-band><div class="live-band-head"><div class="live-band-label"><span class="live-dot"></span><b>Live now</b><span class="badge">' + list.length + ' in play</span></div>' +
       '<a class="live-band-link" href="#/live">Live centre ' + U.icon('arrowUpRight', 13) + '</a></div>' +
       '<div class="live-band-track">' + list.map(function (f) {
-        var h = KD.team(f.h), a = KD.team(f.a), lg = KD.league(f.l);
-        return '<a class="live-mini" href="#/live"><div class="lm-top"><span class="lm-lg">' + U.esc(lg.short) + '</span><em>' + U.esc(f.minute || 'LIVE') + '</em></div>' +
+        var h = KD.teamById[f.h] || KD.team(f.h), a = KD.teamById[f.a] || KD.team(f.a), lg = KD.leagueById[f.l] || KD.league(f.l);
+        return '<a class="live-mini" href="#/live"><div class="lm-top"><span class="lm-lg">' + U.esc((lg && lg.short) || '') + '</span><em>' + U.esc(f.minute || 'LIVE') + '</em></div>' +
           '<div class="lm-line"><span class="lm-team">' + UI.teamBadge(h.id, 18) + U.esc(h.short) + '</span><b>' + (f.hg == null ? 0 : f.hg) + '</b></div>' +
           '<div class="lm-line"><span class="lm-team">' + UI.teamBadge(a.id, 18) + U.esc(a.short) + '</span><b>' + (f.ag == null ? 0 : f.ag) + '</b></div></a>';
       }).join('') + '</div></div>';

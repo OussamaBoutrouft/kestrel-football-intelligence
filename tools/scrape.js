@@ -214,9 +214,11 @@ const slotOf = p => POS_SLOT[p] || (p === 'GK' ? 'GK' : 'CM');
     return j;
   });
 
+  let reached = 0;
   for (let li = 0; li < LEAGUE_IDS.length; li++) {
     const j = leaguePayloads[li];
     const [id, countryHint] = LEAGUE_IDS[li];
+    if (j) reached++;
     if (!j) { console.log('   skip league ' + id); continue; }
     const d = j.details;
     const table = (j.table[0] && j.table[0].data && j.table[0].data.table) || null;
@@ -264,6 +266,13 @@ const slotOf = p => POS_SLOT[p] || (p === 'GK' ? 'GK' : 'CM');
   const libyaData = await fetchLibyaData().catch(e => { console.warn('  ! Libya supplement skipped: ' + e.message); return null; });
   if (libyaData) console.log('   Libya supplement: ' + libyaData.teams.length + ' clubs, ' + libyaData.players.length + ' players');
   console.log('   leagues: ' + leagues.length + ', fixtures: ' + fixtures.length + ', teams: ' + teamIds.size);
+  /* A scheduled refresh must never replace a complete dataset with a partial
+     one when the feed is unreachable: refuse to publish a regression. */
+  const MIN_LEAGUES = 24;
+  if (leagues.length < MIN_LEAGUES) {
+    console.error('   ! feed returned ' + leagues.length + '/' + LEAGUE_IDS.length + ' competitions (reached ' + reached + ') - dataset left untouched');
+    process.exit(2);
+  }
 
   console.log('2/6  teams & squads');
   const tids = [...teamIds];

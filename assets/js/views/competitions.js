@@ -3,7 +3,7 @@
    ========================================================================== */
 (function (global) {
   'use strict';
-  var U = global.KIT, KD = global.KD, UI = global.KUI, VIZ = global.KVIZ;
+  var U = global.KIT, KD = global.KD, UI = global.KUI, VIZ = global.KVIZ, LV = global.KLV;
   var KV = global.KV = global.KV || {};
 
   function crumb(items) {
@@ -39,7 +39,7 @@
       UI.kpi('Competitions', KD.leagues.length, 'Europe · Americas · Africa · Asia') +
       UI.kpi('Clubs', U.num(KD.teams.length), 'With full squad data') +
       UI.kpi('Players', U.num(KD.players.length), 'Portraits and profiles') +
-      UI.kpi('Fixtures', U.num(KD.fixtures.length), 'Results + upcoming') +
+      UI.kpi('Fixtures', U.num(KD.fixtures.length), LV && LV.lastAt ? 'Feed synced ' + LV.ago() : 'Results + upcoming') +
       '</div>' +
       '<div class="grid g3" style="margin-top:24px">' + leagues.map(function (l, i) {
         var tbl = KD.table(l.id);
@@ -156,7 +156,8 @@
         : UI.kpi('Goals / match', finish ? (tbl.reduce(function (s, r) { return s + r.gf; }, 0) / Math.max(1, tbl.reduce(function (s, r) { return s + r.pl; }, 0) / 2)).toFixed(2) : '—', 'Scoring environment')) +
       UI.kpi('Squad value', U.money(clubs.reduce(function (s, t) { return s + (t.value || 0); }, 0)), 'Aggregated market value') +
       '</div>' +
-      '<div id="lgLiveSlot">' + UI.liveBand(fixtures.filter(function (f) { return f.live; })) + '</div>' +
+      '<div id="lgLiveSlot" data-live-stamp><span id="lgLiveStamp">' + (LV && LV.lastAt ? LV.ago() : '') + '</span>' +
+      UI.liveBand(fixtures.filter(function (f) { return f.live; }), LV ? LV.live() : []) + '</div>' +
       UI.tabs([{ k: 'standings', label: lg.showcase ? 'Club index' : 'Standings' }, { k: 'fixtures', label: 'Fixtures' }, { k: 'leaders', label: 'Leaders' }, { k: 'analysis', label: 'Analysis' }, { k: 'clubs', label: 'Clubs' }], initialTab, 'lgTabs') +
       '<div class="tab-panel' + (initialTab === 'standings' ? '' : ' hidden') + '" data-panel="standings">' + standings + '</div>' +
       '<div class="tab-panel' + (initialTab === 'fixtures' ? '' : ' hidden') + '" data-panel="fixtures">' + fx + '</div>' +
@@ -170,7 +171,14 @@
       function paintLive() {
         var slot = U.$('#lgLiveSlot', root);
         if (!slot || !document.body.contains(slot)) return;
-        slot.innerHTML = UI.liveBand((KD.fixturesByLeague[id] || []).filter(function (f) { return f.live; }));
+        var stamp = U.$('#lgLiveStamp', root);
+        if (stamp && LV && LV.lastAt) stamp.textContent = LV.ago();
+        /* Known fixtures get an identical overlay; playoff ties the standings
+           feed does not ship are still live matches for this competition. */
+        var known = {};
+        (KD.fixturesByLeague[id] || []).forEach(function (f) { known[f.id] = 1; });
+        var extra = (LV && LV.live) ? LV.live().filter(function (m) { return !known[m.id] && (m.l === lg.id || (m.h && (KD.teamById[m.h.id] || {}).l === lg.id) || (m.a && (KD.teamById[m.a.id] || {}).l === lg.id)); }) : [];
+        slot.innerHTML = UI.liveBand((KD.fixturesByLeague[id] || []).filter(function (f) { return f.live; }), extra);
       }
       global.addEventListener('kestrel:live', paintLive);
     } };

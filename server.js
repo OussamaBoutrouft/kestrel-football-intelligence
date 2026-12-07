@@ -555,13 +555,39 @@ function startDataRefresh(trigger) {
     return false;
   }
 }
+/* Matchday layer: scores, minutes and finished results land every few minutes so
+   competitions stay live without an operator. Full squad re-scrape stays hourly. */
+let matchProc = null;
+let matchLastAt = 0;
+const MATCH_MIN_MS = Math.max(5, Number(process.env.KESTREL_MATCH_MINUTES || 10) || 10) * 60e3;
+function runMatchRefresh() {
+  if (!AUTO_REFRESH || matchProc) return false;
+  if (Date.now() - matchLastAt < MATCH_MIN_MS) return false;
+  matchLastAt = Date.now();
+  try {
+    const child = spawn(process.execPath, [path.join(ROOT, 'tools', 'match-refresh.js')], {
+      cwd: ROOT, stdio: ['ignore', 'ignore', fs.openSync(REFRESH_LOG, 'a')], windowsHide: true
+    });
+    matchProc = child;
+    child.on('exit', () => { matchProc = null; });
+    child.on('error', () => { matchProc = null; });
+    return true;
+  } catch (e) {
+    matchProc = null;
+    return false;
+  }
+}
 function maybeRefresh() {
+  runMatchRefresh();
   if (!AUTO_REFRESH || refreshProc) return;
   if (dataAgeHours() < REFRESH_HOURS) return;
+  /* Safety net: a full squad re-scrape only runs when the host environment
+     explicitly allows outbound feeds. It never degrades an existing dataset. */
+  if (process.env.KESTREL_SCRAPE_ONLINE === '0') return;
   startDataRefresh('scheduled');
 }
-setTimeout(maybeRefresh, 25000).unref();
-setInterval(maybeRefresh, 3600e3).unref();
+setTimeout(maybeRefresh, 20000).unref();
+setInterval(maybeRefresh, 300e3).unref();
 
 function parseCookies(req) {
   const out = {};
@@ -1593,6 +1619,10 @@ if (url.pathname === '/api/health') return sendJson(res, 200, { ok: true, app: '
     return sendJson(res, 200, { ok: true, version: v ? v.version : null, generated: v ? v.generated : null, leagues: v ? v.leagues : null, players: v ? v.players : null });
   }
   if (url.pathname === '/api/refresh/status') return sendJson(res, 200, Object.assign({ ok: true }, refreshStatus()));
+  if (url.pathname === '/api/matchday/refresh') {
+    const started = runMatchRefresh();
+    return sendJson(res, 200, { ok: true, started, status: refreshStatus() });
+  }
   if (url.pathname === '/api/live') return liveRoute(req, res, url);
   if (url.pathname === '/api/me') {
     const user = ensureUser(req, res);
