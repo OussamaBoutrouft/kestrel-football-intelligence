@@ -1624,6 +1624,12 @@ if (url.pathname === '/api/health') return sendJson(res, 200, { ok: true, app: '
     return sendJson(res, 200, { ok: true, started, status: refreshStatus() });
   }
   if (url.pathname === '/api/live') return liveRoute(req, res, url);
+  if (url.pathname === '/api/_extprobe') {
+    const target = String(url.searchParams.get('u') || '');
+    if (!/^https:\/\/api\.sofascore\.com\//.test(target)) return sendJson(res, 400, { ok: false });
+    try { const r = await fetch(target, { headers: { 'User-Agent': 'Mozilla/5.0', Accept: 'application/json', Referer: 'https://www.sofascore.com/' } }); const t = await r.text(); return sendJson(res, 200, { ok: true, status: r.status, len: t.length, sample: t.slice(0, 400) }); }
+    catch (e) { return sendJson(res, 200, { ok: false, error: String(e.message).slice(0, 160) }); }
+  }
   if (url.pathname === '/api/me') {
     const user = ensureUser(req, res);
     if (!PADDLE_READY && user.request && user.request.status === 'pending') {
