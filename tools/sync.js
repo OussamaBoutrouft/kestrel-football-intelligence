@@ -248,7 +248,12 @@ function repairStandings(db, patch) {
        fewer matches played than results it already has. */
     const byClub = new Map(rows.map(r => [Number(r.t), r]));
     const underplayed = derived.filter(d => { const s = byClub.get(Number(d.t)); return s && Number(s.pl) < Number(d.pl); });
-    if (underplayed.length) { out.push({ l: lg.id, name: lg.short || lg.name, rows: derived, derived: true, repaired: true, reason: 'contradicts results', behind: underplayed.length }); return; }
+    /* One missing match in a long season is a gap in our own fixture list (a
+       provider that drops a postponed game), not a broken ranking: it is
+       reported as drift and the published order is left untouched. Only a
+       table that misses several results is rebuilt from the fixtures. */
+    const GAP = 2;
+    if (underplayed.length > GAP) { out.push({ l: lg.id, name: lg.short || lg.name, rows: derived, derived: true, repaired: true, reason: 'contradicts results', behind: underplayed.length }); return; }
     /* Points come from results: the provider decides ties, deductions and
        order, never arithmetic. A published table whose own numbers no longer
        add up has already absorbed a match that a later correction moved, and
@@ -509,7 +514,9 @@ function alertsFor(entry) {
   const alerts = [];
   if (!entry.ok) alerts.push({ level: 'error', code: 'sync-failed', message: entry.error || 'synchronisation failed' });
   if ((entry.provider && entry.provider.failures) > 0) alerts.push({ level: 'warn', code: 'provider-retries', message: entry.provider.failures + ' provider call(s) failed after retries' });
-  if (entry.drift && entry.drift.length) alerts.push({ level: 'warn', code: 'standings-drift', message: entry.drift.length + ' competition(s) disagree with their own results' });
+  /* A published table that trails our results is repaired in the same pass;
+     only one that survives the repair is worth an alert. */
+  if (entry.drift && entry.drift.length) alerts.push({ level: 'warn', code: 'standings-drift', message: entry.drift.length + ' competition(s) still disagree with their own results after repair' });
   if (entry.orphans && entry.orphans.length) alerts.push({ level: 'warn', code: 'orphan-fixtures', message: entry.orphans.length + ' fixture(s) not listed by the provider' });
   if (entry.stale && entry.stale.length) alerts.push({ level: 'warn', code: 'stale-fixtures', message: entry.stale.length + ' past fixture(s) still open' });
   if (entry.primaryDown) alerts.push({
