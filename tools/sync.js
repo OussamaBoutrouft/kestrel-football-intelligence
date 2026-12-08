@@ -36,7 +36,7 @@ const STATE = path.join(HISTORY, 'state.json');
 const REPORT = path.join(HISTORY, 'report.json');
 const JOURNAL_MAX = 600;
 
-const MIN_LEAGUES = 33;
+const MIN_LEAGUES = 37;
 
 /* ---------- dataset io ---------- */
 function readDataset() {
