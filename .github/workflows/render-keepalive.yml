@@ -48,7 +48,7 @@ jobs:
       - name: Report outcome
         if: always()
         run: |
-          node -e "try{const r=require('./.kestrel-sync/report.json');const c=r.counts||{};console.log('::notice title=Kestrel sync::applied='+(r.applied||0)+' provider='+JSON.stringify(r.provider||{})+' counts='+JSON.stringify(c).slice(0,300));}catch(e){console.log('::warning::no report file')}"
+          node -e "try{const r=require('./.kestrel-sync/report.json');const c=r.counts||{};const f=(x)=>Array.isArray(x)?x.length:-1;console.log('::notice title=Kestrel sync::ok='+r.ok+' applied='+(r.applied||0)+' provider='+JSON.stringify(r.provider||{})+' counts='+JSON.stringify(c).slice(0,220)+' dayFailures='+f(r.dayFailures)+' leagueFailures='+f(r.leagueFailures)+' days='+f(r.days));}catch(e){console.log('::warning::no report file')}"
       - name: Surface alerts
         if: always()
         run: |
