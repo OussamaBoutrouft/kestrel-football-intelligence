@@ -13,6 +13,13 @@ on:
     - cron: '*/30 * * * *'
     - cron: '15 */6 * * *'
   workflow_dispatch:
+  # A change to the pipeline itself re-runs it at once. Data commits never
+  # match these paths, so the workflow cannot wake itself in a loop.
+  push:
+    paths:
+      - 'tools/**'
+      - 'package.json'
+      - '.github/workflows/**'
 
 permissions:
   contents: write
@@ -23,7 +30,7 @@ concurrency:
 
 jobs:
   incremental:
-    if: github.event.schedule != '15 */6 * * *'
+    if: github.event_name == 'push' || (github.event_name == 'schedule' && github.event.schedule == '*/30 * * * *')
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -38,6 +45,10 @@ jobs:
         run: npm ci --omit=dev || npm install --omit=dev
       - name: Synchronise matches
         run: node tools/sync.js --backlog=14
+      - name: Report outcome
+        if: always()
+        run: |
+          node -e "try{const r=require('./.kestrel-sync/report.json');const c=r.counts||{};console.log('::notice title=Kestrel sync::applied='+(r.applied||0)+' provider='+JSON.stringify(r.provider||{})+' counts='+JSON.stringify(c).slice(0,300));}catch(e){console.log('::warning::no report file')}"
       - name: Surface alerts
         if: always()
         run: |
@@ -58,7 +69,7 @@ jobs:
         run: curl -fsS --max-time 120 --retry 3 --retry-delay 15 https://kestrel-football-intelligence.onrender.com/api/health || true
 
   full:
-    if: github.event.schedule == '15 */6 * * *' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && github.event.schedule == '15 */6 * * *')
     runs-on: ubuntu-latest
     timeout-minutes: 50
     env:
