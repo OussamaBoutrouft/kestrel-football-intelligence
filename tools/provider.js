@@ -108,7 +108,16 @@ async function withRetry(label, fn) {
       lastErr = e;
       if (e && e.code === 'BUDGET') throw e;
       const status = e && e.status;
-      if (status && status >= 400 && status < 500 && status !== 429) throw e;
+      /* A refused request is still a failed call: the health counters and the
+         alerting must see it, even though retrying it would be pointless. */
+      if (status && status >= 400 && status < 500 && status !== 429) {
+        stats.failures += 1;
+        stats.lastError = 'HTTP ' + status;
+        const err = new Error(label + ' failed: HTTP ' + status);
+        err.status = status;
+        err.cause = e;
+        throw err;
+      }
       if (attempt === BUDGET.retries) break;
       stats.retries += 1;
       const backoff = Math.min(30000, BUDGET.backoffMs * Math.pow(2, attempt)) + Math.floor(Math.random() * 400);
@@ -153,6 +162,7 @@ function summary() {
     calls: stats.calls,
     retries: stats.retries,
     failures: stats.failures,
+    lastError: stats.lastError || null,
     elapsedMs: Date.now() - stats.startedAt
   };
 }

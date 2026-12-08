@@ -428,6 +428,11 @@ function alertsFor(entry) {
   if (entry.drift && entry.drift.length) alerts.push({ level: 'warn', code: 'standings-drift', message: entry.drift.length + ' competition(s) disagree with their own results' });
   if (entry.orphans && entry.orphans.length) alerts.push({ level: 'warn', code: 'orphan-fixtures', message: entry.orphans.length + ' fixture(s) not listed by the provider' });
   if (entry.stale && entry.stale.length) alerts.push({ level: 'warn', code: 'stale-fixtures', message: entry.stale.length + ' past fixture(s) still open' });
+  if (entry.primaryDown) alerts.push({
+    level: entry.fallbackUsed ? 'warn' : 'error',
+    code: 'primary-unreachable',
+    message: 'primary feed refused every request (' + ((entry.provider && entry.provider.lastError) || 'unreachable') + ')' + (entry.fallbackUsed ? ', covered by the fallback provider' : '')
+  });
   return alerts;
 }
 
@@ -644,7 +649,15 @@ async function main(argv) {
       result.dryRun = true;
     }
 
-    result.ok = !(patch.dayFailures && patch.dayFailures.length && (patch.counts.checked || 0) === 0);
+    /* A pass is only a failure when nothing at all was checked. The primary
+       feed refusing the runner is a degraded-but-covered situation: the second
+       provider still reconciled the window, so it is reported as a warning. */
+    const primaryDown = (patch.dayFailures || []).length > 0;
+    const fallbackUsed = !!(patch.fallback && patch.fallback.counts
+      && Object.keys(patch.fallback.counts).some(k => k !== 'unmappedEvent'));
+    result.primaryDown = primaryDown;
+    result.fallbackUsed = fallbackUsed;
+    result.ok = !(primaryDown && !fallbackUsed && (patch.counts.checked || 0) === 0);
     if (patch.leagueFailures && patch.leagueFailures.length === (db.leagues || []).length) result.ok = false;
     result.provider = provider.summary();
     result.elapsedMs = Date.now() - started;
