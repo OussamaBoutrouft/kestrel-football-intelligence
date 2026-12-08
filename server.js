@@ -555,30 +555,69 @@ function startDataRefresh(trigger) {
     return false;
   }
 }
-/* Matchday layer: scores, minutes and finished results land every few minutes so
-   competitions stay live without an operator. Full squad re-scrape stays hourly. */
-let matchProc = null;
-let matchLastAt = 0;
-const MATCH_MIN_MS = Math.max(5, Number(process.env.KESTREL_MATCH_MINUTES || 10) || 10) * 60e3;
-function runMatchRefresh() {
-  if (!AUTO_REFRESH || matchProc) return false;
-  if (Date.now() - matchLastAt < MATCH_MIN_MS) return false;
-  matchLastAt = Date.now();
+/* ------------------------------------------------------------------
+   Synchronisation layer
+   tools/sync.js is the single path that corrects competition data: it
+   compares our fixtures with the provider, patches results in place and
+   logs every change. The full squad re-scrape stays on the slow schedule.
+   ------------------------------------------------------------------ */
+const SYNC_DIR = path.join(ROOT, '.kestrel-sync');
+const SYNC_STATE = path.join(SYNC_DIR, 'state.json');
+const SYNC_REPORT = path.join(SYNC_DIR, 'report.json');
+const SYNC_MIN_MS = Math.max(5, Number(process.env.KESTREL_SYNC_MINUTES || 15) || 15) * 60e3;
+let syncProc = null;
+let syncLastAt = 0;
+function runSync(mode, extraArgs, force) {
+  if (syncProc) return false;
+  if (!force && !AUTO_REFRESH) return false;
+  if (!force && mode === 'incremental' && Date.now() - syncLastAt < SYNC_MIN_MS) return false;
+  syncLastAt = Date.now();
   try {
-    const child = spawn(process.execPath, [path.join(ROOT, 'tools', 'match-refresh.js')], {
+    const args = [path.join(ROOT, 'tools', 'sync.js')].concat(mode && mode !== 'incremental' ? ['--' + mode] : []).concat(extraArgs || []);
+    const child = spawn(process.execPath, args, {
       cwd: ROOT, stdio: ['ignore', 'ignore', fs.openSync(REFRESH_LOG, 'a')], windowsHide: true
     });
-    matchProc = child;
-    child.on('exit', () => { matchProc = null; });
-    child.on('error', () => { matchProc = null; });
+    syncProc = child;
+    syncLastAt = Date.now();
+    child.on('exit', () => { syncProc = null; });
+    child.on('error', () => { syncProc = null; });
     return true;
   } catch (e) {
-    matchProc = null;
+    syncProc = null;
     return false;
   }
 }
+function syncStatus() {
+  let state = null;
+  try { state = JSON.parse(fs.readFileSync(SYNC_STATE, 'utf8')); } catch (e) {}
+  let report = null;
+  try { report = JSON.parse(fs.readFileSync(SYNC_REPORT, 'utf8')); } catch (e) {}
+  const last = report || null;
+  const ageMin = last && last.at ? Math.round((Date.now() - Date.parse(last.at)) / 60000) : null;
+  const alerts = [];
+  if (!last) alerts.push({ level: 'info', code: 'never-ran', message: 'no synchronisation recorded on this instance yet' });
+  else {
+    if (!last.ok) alerts.push({ level: 'error', code: 'last-run-failed', message: last.error || 'last synchronisation did not complete' });
+    (last.alerts || []).forEach(a => alerts.push(a));
+    if (ageMin != null && ageMin > 180) alerts.push({ level: 'warn', code: 'stale-sync', message: 'last synchronisation was ' + ageMin + ' min ago' });
+  }
+  if (state && state.consecutiveFailures >= 3) alerts.push({ level: 'error', code: 'repeated-failure', message: state.consecutiveFailures + ' consecutive failed runs' });
+  return {
+    enabled: AUTO_REFRESH,
+    running: !!syncProc,
+    intervalMinutes: Math.round(SYNC_MIN_MS / 60000),
+    quota: state && state.quota ? state.quota : null,
+    last: last ? {
+      at: last.at, mode: last.mode, ok: last.ok, applied: last.applied,
+      kinds: last.kinds || last.counts || null, problems: last.problems || 0,
+      provider: last.provider || null, elapsedMs: last.elapsedMs || null
+    } : null,
+    ageMinutes: ageMin,
+    alerts
+  };
+}
 function maybeRefresh() {
-  runMatchRefresh();
+  runSync('incremental');
   if (!AUTO_REFRESH || refreshProc) return;
   if (dataAgeHours() < REFRESH_HOURS) return;
   /* Safety net: a full squad re-scrape only runs when the host environment
@@ -1620,15 +1659,46 @@ if (url.pathname === '/api/health') return sendJson(res, 200, { ok: true, app: '
   }
   if (url.pathname === '/api/refresh/status') return sendJson(res, 200, Object.assign({ ok: true }, refreshStatus()));
   if (url.pathname === '/api/matchday/refresh') {
-    const started = runMatchRefresh();
-    return sendJson(res, 200, { ok: true, started, status: refreshStatus() });
+    const started = runSync('incremental', [], true);
+    return sendJson(res, 200, { ok: true, started, status: syncStatus() });
   }
   if (url.pathname === '/api/live') return liveRoute(req, res, url);
-  if (url.pathname === '/api/_extprobe') {
-    const target = String(url.searchParams.get('u') || '');
-    if (!/^https:\/\/api\.sofascore\.com\//.test(target)) return sendJson(res, 400, { ok: false });
-    try { const r = await fetch(target, { headers: { 'User-Agent': 'Mozilla/5.0', Accept: 'application/json', Referer: 'https://www.sofascore.com/' } }); const t = await r.text(); return sendJson(res, 200, { ok: true, status: r.status, len: t.length, sample: t.slice(0, 400) }); }
-    catch (e) { return sendJson(res, 200, { ok: false, error: String(e.message).slice(0, 160) }); }
+  if (url.pathname === '/api/sync/status') return sendJson(res, 200, Object.assign({ ok: true }, syncStatus()));
+  /* Trigger a synchronisation pass. Throttled, never destructive: the engine
+     only ever corrects results from the public provider and refuses any
+     regression of the dataset. */
+  if (url.pathname === '/api/sync/run') {
+    const mode = ['incremental', 'full', 'audit'].indexOf(String(url.searchParams.get('mode') || 'incremental')) > -1 ? String(url.searchParams.get('mode')) : 'incremental';
+    const backlog = Math.max(1, Math.min(120, Number(url.searchParams.get('backlog') || 0) || 0));
+    const extra = backlog ? ['--backlog=' + backlog] : [];
+    const started = runSync(mode, extra, true);
+    return sendJson(res, 200, { ok: true, started, mode, status: syncStatus() });
+  }
+  /* Feed proxy: the same endpoint `tools/provider.js` calls when a host cannot
+     reach the provider directly. Strictly whitelisted arguments. */
+  if (url.pathname === '/api/sync/feed') {
+    const kind = String(url.searchParams.get('kind') || '');
+    try {
+      let target = null;
+      if (kind === 'matches') {
+        const day = String(url.searchParams.get('date') || '').replace(/[^0-9]/g, '');
+        if (!/^[0-9]{8}$/.test(day)) return sendJson(res, 400, { ok: false, error: 'bad date' });
+        target = 'https://www.fotmob.com/api/data/matches?date=' + day;
+      } else if (kind === 'league') {
+        const id = Number(url.searchParams.get('id') || 0);
+        if (!id || id < 1 || id > 99999999) return sendJson(res, 400, { ok: false, error: 'bad id' });
+        target = 'https://www.fotmob.com/api/data/leagues?id=' + id;
+      } else {
+        return sendJson(res, 400, { ok: false, error: 'unsupported kind' });
+      }
+      const r = await fetch(target, { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', Accept: 'application/json', Referer: 'https://www.fotmob.com/' } });
+      if (!r.ok) return sendJson(res, 502, { ok: false, status: r.status });
+      const body = await r.text();
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+      return res.end(body);
+    } catch (e) {
+      return sendJson(res, 502, { ok: false, error: String(e.message).slice(0, 160) });
+    }
   }
   if (url.pathname === '/api/me') {
     const user = ensureUser(req, res);

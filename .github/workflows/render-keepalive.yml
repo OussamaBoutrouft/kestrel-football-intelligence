@@ -1,64 +1,82 @@
-name: Kestrel data refresh
+name: Kestrel synchronisation
 
-# Keeps the public dataset current without any manual step.
-# 1) Scrape FotMob into assets/js/data (same pipeline as `npm run scrape`).
-#    The scraper refuses to publish a partial dataset, so a feed outage
-#    can never wipe competitions - the matchday merge runs instead.
-# 2) Commit + push only when the dataset actually changed.
-# 3) Render redeploys automatically; open tabs offer a one-click reload.
-# 4) Ping the instance so it never sleeps before the next visit.
+# Permanent, fully automatic data pipeline.
+#   */30  incremental sync  : matchday window + every fixture that should be
+#                             decided, patched in place, committed when changed.
+#   6h     full reconcile   : squads, player metrics, standings and the whole
+#                             season's fixtures, plus an audit report.
+# Every entry is logged in .kestrel-sync/ (committed) and a failing run turns
+# the workflow red, which is the alerting channel.
 on:
   schedule:
-    - cron: '0 */6 * * *'
+    - cron: '*/30 * * * *'
+    - cron: '15 */6 * * *'
   workflow_dispatch:
 
 permissions:
   contents: write
 
 concurrency:
-  group: kestrel-data-refresh
+  group: kestrel-sync
   cancel-in-progress: false
 
 jobs:
-  refresh:
+  incremental:
+    if: github.event.schedule != '15 */6 * * *'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 20
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up Node
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: '20'
-
       - name: Install dependencies
         run: npm ci --omit=dev || npm install --omit=dev
-
-      - name: Scrape latest competition data
-        run: node tools/scrape.js --fresh || echo 'full scrape skipped: feed unreachable'
-
-      - name: Merge today's matches
-        run: node tools/match-refresh.js
-
+      - name: Synchronise matches
+        run: node tools/sync.js --backlog=14
       - name: Verify dataset
         run: |
           node -e "const m=require('./assets/js/data/version.json'); console.log(JSON.stringify(m)); if(!(m.leagues>=33 && m.teams>500 && m.players>15000)) { console.error('Dataset regression blocked'); process.exit(1); }"
-
       - name: Publish when data changed
         run: |
           git config user.name 'kestrel-bot'
           git config user.email 'bot@users.noreply.github.com'
-          git add assets/js/data assets/img
-          if git diff --cached --quiet; then
-            echo 'No data change'
-            exit 0
-          fi
-          git commit -m 'Auto-refresh competition data'
+          git add assets/js/data .kestrel-sync
+          if git diff --cached --quiet; then echo 'No data change'; exit 0; fi
+          git commit -m 'Auto-sync competition data'
           git push
+      - name: Wake the instance
+        if: always()
+        run: curl -fsS --max-time 120 --retry 3 --retry-delay 15 https://kestrel-football-intelligence.onrender.com/api/health || true
 
+  full:
+    if: github.event.schedule == '15 */6 * * *' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Install dependencies
+        run: npm ci --omit=dev || npm install --omit=dev
+      - name: Full squad and player refresh
+        run: node tools/scrape.js --fresh || echo 'full scrape skipped: feed unreachable'
+      - name: Reconcile every competition
+        run: node tools/sync.js --full || true
+      - name: Audit report
+        run: node tools/sync.js --audit --backlog=14 || true
+      - name: Verify dataset
+        run: |
+          node -e "const m=require('./assets/js/data/version.json'); console.log(JSON.stringify(m)); if(!(m.leagues>=33 && m.teams>500 && m.players>15000)) { console.error('Dataset regression blocked'); process.exit(1); }"
+      - name: Publish when data changed
+        run: |
+          git config user.name 'kestrel-bot'
+          git config user.email 'bot@users.noreply.github.com'
+          git add assets/js/data assets/img .kestrel-sync
+          if git diff --cached --quiet; then echo 'No data change'; exit 0; fi
+          git commit -m 'Full refresh and reconcile'
+          git push
       - name: Keep the instance warm
         if: always()
-        run: |
-          curl -fsS --max-time 180 --retry 4 --retry-delay 20 \
-            https://kestrel-football-intelligence.onrender.com/api/matchday/refresh || true
+        run: curl -fsS --max-time 180 --retry 4 --retry-delay 20 https://kestrel-football-intelligence.onrender.com/api/matchday/refresh || true

@@ -7,6 +7,9 @@
     "start": "node server.js",
     "scrape": "node tools/scrape.js",
     "scrape:fresh": "node tools/scrape.js --fresh",
+    "sync": "node tools/sync.js",
+    "sync:full": "node tools/sync.js --full",
+    "sync:audit": "node tools/sync.js --audit",
     "revalue": "node tools/revalue.js --write"
   },
   "engines": {
