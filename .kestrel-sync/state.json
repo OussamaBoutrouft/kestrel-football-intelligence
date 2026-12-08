@@ -1,0 +1,1369 @@
+{
+ "lastRun": {
+  "at": "2026-12-08T12:32:03.414Z",
+  "mode": "incremental",
+  "ok": true,
+  "datasetBefore": {
+   "leagues": 33,
+   "teams": 591,
+   "players": 0,
+   "fixtures": 8601,
+   "generated": "2026-11-30T00:01:50.539Z"
+  },
+  "drift": [
+   {
+    "league": 226,
+    "name": "Virsliga",
+    "checked": 10,
+    "drift": [
+     {
+      "t": 248871,
+      "stored": {
+       "pl": 36,
+       "pts": 92,
+       "gf": 90,
+       "ga": 24
+      },
+      "implied": {
+       "pl": 35,
+       "pts": 89,
+       "gf": 87,
+       "ga": 24
+      }
+     },
+     {
+      "t": 624924,
+      "stored": {
+       "pl": 36,
+       "pts": 83,
+       "gf": 95,
+       "ga": 36
+      },
+      "implied": {
+       "pl": 35,
+       "pts": 83,
+       "gf": 95,
+       "ga": 33
+      }
+     }
+    ]
+   },
+   {
+    "league": 130,
+    "name": "MLS",
+    "checked": 30,
+    "drift": [
+     {
+      "t": 6580,
+      "stored": {
+       "pl": 37,
+       "pts": 64,
+       "gf": 59,
+       "ga": 49
+      },
+      "implied": {
+       "pl": 36,
+       "pts": 61,
+       "gf": 57,
+       "ga": 48
+      }
+     },
+     {
+      "t": 1427963,
+      "stored": {
+       "pl": 37,
+       "pts": 60,
+       "gf": 64,
+       "ga": 54
+      },
+      "implied": {
+       "pl": 36,
+       "pts": 57,
+       "gf": 63,
+       "ga": 54
+      }
+     },
+     {
+      "t": 6603,
+      "stored": {
+       "pl": 37,
+       "pts": 58,
+       "gf": 64,
+       "ga": 56
+      },
+      "implied": {
+       "pl": 36,
+       "pts": 55,
+       "gf": 61,
+       "ga": 55
+      }
+     },
+     {
+      "t": 8259,
+      "stored": {
+       "pl": 37,
+       "pts": 54,
+       "gf": 48,
+       "ga": 50
+      },
+      "implied": {
+       "pl": 36,
+       "pts": 54,
+       "gf": 47,
+       "ga": 47
+      }
+     },
+     {
+      "t": 191716,
+      "stored": {
+       "pl": 37,
+       "pts": 53,
+       "gf": 68,
+       "ga": 56
+      },
+      "implied": {
+       "pl": 36,
+       "pts": 53,
+       "gf": 67,
+       "ga": 54
+      }
+     },
+     {
+      "t": 867280,
+      "stored": {
+       "pl": 37,
+       "pts": 50,
+       "gf": 58,
+       "ga": 45
+      },
+      "implied": {
+       "pl": 36,
+       "pts": 50,
+       "gf": 58,
+       "ga": 44
+      }
+     }
+    ]
+   },
+   {
+    "league": 268,
+    "name": "Série A",
+    "checked": 20,
+    "drift": [
+     {
+      "t": 9770,
+      "stored": {
+       "pl": 37,
+       "pts": 81,
+       "gf": 76,
+       "ga": 33
+      },
+      "implied": {
+       "pl": 38,
+       "pts": 82,
+       "gf": 76,
+       "ga": 33
+      }
+     },
+     {
+      "t": 10283,
+      "stored": {
+       "pl": 37,
+       "pts": 74,
+       "gf": 64,
+       "ga": 29
+      },
+      "implied": {
+       "pl": 38,
+       "pts": 75,
+       "gf": 65,
+       "ga": 30
+      }
+     },
+     {
+      "t": 9781,
+      "stored": {
+       "pl": 37,
+       "pts": 69,
+       "gf": 60,
+       "ga": 50
+      },
+      "implied": {
+       "pl": 38,
+       "pts": 72,
+       "gf": 63,
+       "ga": 52
+      }
+     },
+     {
+      "t": 9863,
+      "stored": {
+       "pl": 37,
+       "pts": 63,
+       "gf": 57,
+       "ga": 43
+      },
+      "implied": {
+       "pl": 38,
+       "pts": 63,
+       "gf": 58,
+       "ga": 45
+      }
+     },
+     {
+      "t": 10273,
+      "stored": {
+       "pl": 37,
+       "pts": 58,
+       "gf": 56,
+       "ga": 47
+      },
+      "implied": {
+       "pl": 36,
+       "pts": 57,
+       "gf": 56,
+       "ga": 47
+      }
+     },
+     {
+      "t": 7877,
+      "stored": {
+       "pl": 37,
+       "pts": 57,
+       "gf": 52,
+       "ga": 47
+      },
+      "implied": {
+       "pl": 38,
+       "pts": 60,
+       "gf": 54,
+       "ga": 48
+      }
+     },
+     {
+      "t": 8514,
+      "stored": {
+       "pl": 37,
+       "pts": 53,
+       "gf": 54,
+       "ga": 53
+      },
+      "implied": {
+       "pl": 38,
+       "pts": 56,
+       "gf": 58,
+       "ga": 53
+      }
+     },
+     {
+      "t": 10272,
+      "stored": {
+       "pl": 36,
+       "pts": 52,
+       "gf": 45,
+       "ga": 41
+      },
+      "implied": {
+       "pl": 38,
+       "pts": 52,
+       "gf": 46,
+       "ga": 45
+      }
+     },
+     {
+      "t": 109705,
+      "stored": {
+       "pl": 37,
+       "pts": 50,
+       "gf": 46,
+       "ga": 42
+      },
+      "implied": {
+       "pl": 38,
+       "pts": 53,
+       "gf": 48,
+       "ga": 43
+      }
+     },
+     {
+      "t": 10276,
+      "stored": {
+       "pl": 36,
+       "pts": 47,
+       "gf": 47,
+       "ga": 52
+      },
+      "implied": {
+       "pl": 38,
+       "pts": 53,
+       "gf": 52,
+       "ga": 52
+      }
+     },
+     {
+      "t": 9767,
+      "stored": {
+       "pl": 37,
+       "pts": 46,
+       "gf": 43,
+       "ga": 54
+      },
+      "implied": {
+       "pl": 38,
+       "pts": 47,
+       "gf": 44,
+       "ga": 55
+      }
+     },
+     {
+      "t": 7733,
+      "stored": {
+       "pl": 37,
+       "pts": 44,
+       "gf": 44,
+       "ga": 57
+      },
+      "implied": {
+       "pl": 38,
+       "pts": 44,
+       "gf": 44,
+       "ga": 60
+      }
+     },
+     {
+      "t": 9808,
+      "stored": {
+       "pl": 37,
+       "pts": 44,
+       "gf": 42,
+       "ga": 43
+      },
+      "implied": {
+       "pl": 38,
+       "pts": 47,
+       "gf": 47,
+       "ga": 44
+      }
+     },
+     {
+      "t": 8517,
+      "stored": {
+       "pl": 37,
+       "pts": 43,
+       "gf": 48,
+       "ga": 60
+      },
+      "implied": {
+       "pl": 38,
+       "pts": 43,
+       "gf": 48,
+       "ga": 64
+      }
+     },
+     {
+      "t": 163782,
+      "stored": {
+       "pl": 37,
+       "pts": 42,
+       "gf": 39,
+       "ga": 49
+      },
+      "implied": {
+       "pl": 37,
+       "pts": 41,
+       "gf": 39,
+       "ga": 50
+      }
+     },
+     {
+      "t": 8702,
+      "stored": {
+       "pl": 37,
+       "pts": 41,
+       "gf": 42,
+       "ga": 49
+      },
+      "implied": {
+       "pl": 38,
+       "pts": 41,
+       "gf": 44,
+       "ga": 52
+      }
+     },
+     {
+      "t": 9769,
+      "stored": {
+       "pl": 37,
+       "pts": 41,
+       "gf": 40,
+       "ga": 48
+      },
+      "implied": {
+       "pl": 38,
+       "pts": 44,
+       "gf": 42,
+       "ga": 50
+      }
+     },
+     {
+      "t": 1626,
+      "stored": {
+       "pl": 37,
+       "pts": 32,
+       "gf": 42,
+       "ga": 64
+      },
+      "implied": {
+       "pl": 38,
+       "pts": 32,
+       "gf": 42,
+       "ga": 67
+      }
+     },
+     {
+      "t": 197693,
+      "stored": {
+       "pl": 37,
+       "pts": 24,
+       "gf": 37,
+       "ga": 74
+      },
+      "implied": {
+       "pl": 38,
+       "pts": 25,
+       "gf": 37,
+       "ga": 74
+      }
+     }
+    ]
+   },
+   {
+    "league": 530,
+    "name": "Botola Pro",
+    "checked": 16,
+    "drift": [
+     {
+      "t": 102042,
+      "stored": {
+       "pl": 8,
+       "pts": 16,
+       "gf": 10,
+       "ga": 8
+      },
+      "implied": {
+       "pl": 7,
+       "pts": 16,
+       "gf": 10,
+       "ga": 6
+      }
+     },
+     {
+      "t": 320835,
+      "stored": {
+       "pl": 8,
+       "pts": 11,
+       "gf": 6,
+       "ga": 6
+      },
+      "implied": {
+       "pl": 7,
+       "pts": 8,
+       "gf": 4,
+       "ga": 6
+      }
+     }
+    ]
+   },
+   {
+    "league": 5245,
+    "name": "Libyan PL",
+    "checked": 28,
+    "drift": [
+     {
+      "t": 700457680,
+      "stored": {
+       "pl": 5,
+       "pts": 2,
+       "gf": 4,
+       "ga": 7
+      },
+      "implied": {
+       "pl": 5,
+       "pts": 4,
+       "gf": 4,
+       "ga": 7
+      }
+     }
+    ]
+   }
+  ],
+  "upcomingTables": 5,
+  "stale": [
+   {
+    "id": 917236449,
+    "l": 5245,
+    "d": "2026-10-08"
+   },
+   {
+    "id": 917236452,
+    "l": 5245,
+    "d": "2026-10-08"
+   },
+   {
+    "id": 917341583,
+    "l": 5245,
+    "d": "2026-10-22"
+   },
+   {
+    "id": 917341584,
+    "l": 5245,
+    "d": "2026-10-23"
+   },
+   {
+    "id": 917621719,
+    "l": 5245,
+    "d": "2026-11-28"
+   },
+   {
+    "id": "6813257",
+    "l": 530,
+    "d": "2026-11-29"
+   },
+   {
+    "id": "5103728",
+    "l": 268,
+    "d": "2026-11-29"
+   },
+   {
+    "id": "5989888",
+    "l": 516,
+    "d": "2026-11-30"
+   },
+   {
+    "id": "5989886",
+    "l": 516,
+    "d": "2026-11-30"
+   },
+   {
+    "id": "5989887",
+    "l": 516,
+    "d": "2026-11-30"
+   },
+   {
+    "id": "5804051",
+    "l": 196,
+    "d": "2026-11-30"
+   },
+   {
+    "id": "5739554",
+    "l": 46,
+    "d": "2026-11-30"
+   },
+   {
+    "id": "6813258",
+    "l": 530,
+    "d": "2026-11-30"
+   },
+   {
+    "id": "5989889",
+    "l": 516,
+    "d": "2026-12-01"
+   },
+   {
+    "id": "5989892",
+    "l": 516,
+    "d": "2026-12-01"
+   },
+   {
+    "id": "5989891",
+    "l": 516,
+    "d": "2026-12-01"
+   },
+   {
+    "id": 917621809,
+    "l": 5245,
+    "d": "2026-12-02"
+   },
+   {
+    "id": "6833996",
+    "l": 130,
+    "d": "2026-12-03"
+   },
+   {
+    "id": "5103741",
+    "l": 268,
+    "d": "2026-12-03"
+   },
+   {
+    "id": "6833997",
+    "l": 130,
+    "d": "2026-12-03"
+   },
+   {
+    "id": "6833998",
+    "l": 130,
+    "d": "2026-12-03"
+   },
+   {
+    "id": 917621813,
+    "l": 5245,
+    "d": "2026-12-03"
+   },
+   {
+    "id": 917621825,
+    "l": 5245,
+    "d": "2026-12-03"
+   },
+   {
+    "id": "1000024119",
+    "l": 535,
+    "d": "2026-12-03"
+   },
+   {
+    "id": "1000024120",
+    "l": 535,
+    "d": "2026-12-03"
+   },
+   {
+    "id": 917621815,
+    "l": 5245,
+    "d": "2026-12-03"
+   },
+   {
+    "id": "5765901",
+    "l": 252,
+    "d": "2026-12-03"
+   },
+   {
+    "id": 917621818,
+    "l": 5245,
+    "d": "2026-12-03"
+   },
+   {
+    "id": 917621827,
+    "l": 5245,
+    "d": "2026-12-04"
+   },
+   {
+    "id": 917621830,
+    "l": 5245,
+    "d": "2026-12-04"
+   },
+   {
+    "id": "1000024121",
+    "l": 535,
+    "d": "2026-12-04"
+   },
+   {
+    "id": 917621822,
+    "l": 5245,
+    "d": "2026-12-04"
+   },
+   {
+    "id": "5989901",
+    "l": 516,
+    "d": "2026-12-04"
+   },
+   {
+    "id": "1000024122",
+    "l": 535,
+    "d": "2026-12-04"
+   },
+   {
+    "id": "5847249",
+    "l": 63,
+    "d": "2026-12-04"
+   },
+   {
+    "id": "5989900",
+    "l": 516,
+    "d": "2026-12-04"
+   },
+   {
+    "id": "5989894",
+    "l": 516,
+    "d": "2026-12-04"
+   },
+   {
+    "id": 917621823,
+    "l": 5245,
+    "d": "2026-12-04"
+   },
+   {
+    "id": "5804064",
+    "l": 196,
+    "d": "2026-12-04"
+   },
+   {
+    "id": "5804066",
+    "l": 196,
+    "d": "2026-12-04"
+   },
+   {
+    "id": "5847248",
+    "l": 63,
+    "d": "2026-12-05"
+   },
+   {
+    "id": 917621836,
+    "l": 5245,
+    "d": "2026-12-05"
+   },
+   {
+    "id": "5904824",
+    "l": 71,
+    "d": "2026-12-05"
+   },
+   {
+    "id": "1000024123",
+    "l": 535,
+    "d": "2026-12-05"
+   },
+   {
+    "id": 917621839,
+    "l": 5245,
+    "d": "2026-12-05"
+   },
+   {
+    "id": "5804058",
+    "l": 196,
+    "d": "2026-12-05"
+   },
+   {
+    "id": "5765971",
+    "l": 252,
+    "d": "2026-12-05"
+   },
+   {
+    "id": "1000024124",
+    "l": 535,
+    "d": "2026-12-05"
+   },
+   {
+    "id": 917621843,
+    "l": 5245,
+    "d": "2026-12-05"
+   },
+   {
+    "id": "6813259",
+    "l": 530,
+    "d": "2026-12-05"
+   },
+   {
+    "id": "5804060",
+    "l": 196,
+    "d": "2026-12-05"
+   },
+   {
+    "id": "6050566",
+    "l": 544,
+    "d": "2026-12-05"
+   },
+   {
+    "id": "6050569",
+    "l": 544,
+    "d": "2026-12-05"
+   },
+   {
+    "id": "6050571",
+    "l": 544,
+    "d": "2026-12-05"
+   },
+   {
+    "id": "6050570",
+    "l": 544,
+    "d": "2026-12-05"
+   },
+   {
+    "id": "6050573",
+    "l": 544,
+    "d": "2026-12-05"
+   },
+   {
+    "id": "5989899",
+    "l": 516,
+    "d": "2026-12-05"
+   },
+   {
+    "id": "5804314",
+    "l": 69,
+    "d": "2026-12-05"
+   },
+   {
+    "id": "5804313",
+    "l": 69,
+    "d": "2026-12-05"
+   },
+   {
+    "id": "5765972",
+    "l": 252,
+    "d": "2026-12-05"
+   },
+   {
+    "id": "5943312",
+    "l": 135,
+    "d": "2026-12-05"
+   },
+   {
+    "id": "5804059",
+    "l": 196,
+    "d": "2026-12-05"
+   },
+   {
+    "id": "5804315",
+    "l": 69,
+    "d": "2026-12-05"
+   },
+   {
+    "id": "5904829",
+    "l": 71,
+    "d": "2026-12-06"
+   },
+   {
+    "id": "5804063",
+    "l": 196,
+    "d": "2026-12-06"
+   },
+   {
+    "id": "5804310",
+    "l": 69,
+    "d": "2026-12-06"
+   },
+   {
+    "id": "5955139",
+    "l": 537,
+    "d": "2026-12-06"
+   },
+   {
+    "id": "5804062",
+    "l": 196,
+    "d": "2026-12-06"
+   },
+   {
+    "id": "5943309",
+    "l": 135,
+    "d": "2026-12-06"
+   },
+   {
+    "id": "5765973",
+    "l": 252,
+    "d": "2026-12-06"
+   },
+   {
+    "id": "5739561",
+    "l": 46,
+    "d": "2026-12-06"
+   },
+   {
+    "id": "5804311",
+    "l": 69,
+    "d": "2026-12-06"
+   },
+   {
+    "id": "5804312",
+    "l": 69,
+    "d": "2026-12-06"
+   },
+   {
+    "id": "5781825",
+    "l": 57,
+    "d": "2026-12-06"
+   },
+   {
+    "id": 917621848,
+    "l": 5245,
+    "d": "2026-12-06"
+   },
+   {
+    "id": "6813260",
+    "l": 530,
+    "d": "2026-12-06"
+   },
+   {
+    "id": "5804061",
+    "l": 196,
+    "d": "2026-12-06"
+   },
+   {
+    "id": "5765969",
+    "l": 252,
+    "d": "2026-12-06"
+   },
+   {
+    "id": "6813261",
+    "l": 530,
+    "d": "2026-12-06"
+   },
+   {
+    "id": "5989896",
+    "l": 516,
+    "d": "2026-12-06"
+   },
+   {
+    "id": "6813262",
+    "l": 530,
+    "d": "2026-12-06"
+   },
+   {
+    "id": "6834674",
+    "l": 130,
+    "d": "2026-12-06"
+   },
+   {
+    "id": "6834675",
+    "l": 130,
+    "d": "2026-12-06"
+   },
+   {
+    "id": "6834673",
+    "l": 130,
+    "d": "2026-12-06"
+   },
+   {
+    "id": "5765970",
+    "l": 252,
+    "d": "2026-12-07"
+   },
+   {
+    "id": "5804065",
+    "l": 196,
+    "d": "2026-12-07"
+   }
+  ],
+  "counts": {
+   "fb-settled": 50,
+   "fb-unmappedEvent": 14,
+   "fb-postponed": 1
+  },
+  "fallback": {
+   "pairs": 19,
+   "counts": {
+    "settled": 50,
+    "unmappedEvent": 14,
+    "postponed": 1
+   },
+   "leagues": {
+    "46": {
+     "slug": "den.1",
+     "mapped": 11,
+     "ours": 12,
+     "unmapped": 1
+    },
+    "48": {
+     "slug": "eng.2",
+     "mapped": 24,
+     "ours": 24,
+     "unmapped": 0
+    },
+    "57": {
+     "slug": "ned.1",
+     "mapped": 18,
+     "ours": 18,
+     "unmapped": 0
+    },
+    "63": {
+     "slug": "rus.1",
+     "mapped": 14,
+     "ours": 16,
+     "unmapped": 2
+    },
+    "69": {
+     "slug": "sui.1",
+     "mapped": 11,
+     "ours": 12,
+     "unmapped": 1
+    },
+    "71": {
+     "slug": "tur.1",
+     "mapped": 16,
+     "ours": 18,
+     "unmapped": 2
+    },
+    "87": {
+     "slug": "esp.1",
+     "mapped": 19,
+     "ours": 20,
+     "unmapped": 1
+    },
+    "130": {
+     "slug": "usa.1",
+     "mapped": 26,
+     "ours": 33,
+     "unmapped": 7
+    },
+    "135": {
+     "slug": "gre.1",
+     "mapped": 13,
+     "ours": 14,
+     "unmapped": 1
+    },
+    "268": {
+     "slug": "bra.1",
+     "mapped": 19,
+     "ours": 20,
+     "unmapped": 1
+    },
+    "537": {
+     "slug": "rsa.1",
+     "mapped": 16,
+     "ours": 16,
+     "unmapped": 0
+    }
+   },
+   "unresolved": [
+    {
+     "l": 268,
+     "d": "2026-11-29",
+     "reason": "unmapped clubs",
+     "match": "Mirassol - Athletico-PR"
+    },
+    {
+     "l": 268,
+     "d": "2026-12-02",
+     "reason": "unmapped clubs",
+     "match": "Athletico-PR - São Paulo"
+    },
+    {
+     "l": 46,
+     "d": "2026-11-30",
+     "reason": "unmapped clubs",
+     "match": "Odense Boldklub - FC Nordsjælland"
+    },
+    {
+     "l": 46,
+     "d": "2026-12-06",
+     "reason": "unmapped clubs",
+     "match": "Brøndby IF - Odense Boldklub"
+    },
+    {
+     "l": 130,
+     "d": "2026-12-02",
+     "reason": "unmapped clubs",
+     "match": "New England Revolution - Philadelphia Union"
+    },
+    {
+     "l": 130,
+     "d": "2026-12-02",
+     "reason": "unmapped clubs",
+     "match": "St. Louis CITY SC - LAFC"
+    },
+    {
+     "l": 130,
+     "d": "2026-12-02",
+     "reason": "unmapped clubs",
+     "match": "San Jose Earthquakes - Houston Dynamo FC"
+    },
+    {
+     "l": 130,
+     "d": "2026-12-05",
+     "reason": "unmapped clubs",
+     "match": "New England Revolution - Columbus Crew"
+    },
+    {
+     "l": 130,
+     "d": "2026-12-06",
+     "reason": "unmapped clubs",
+     "match": "FC Dallas - St. Louis CITY SC"
+    },
+    {
+     "l": 63,
+     "d": "2026-12-04",
+     "reason": "unmapped clubs",
+     "match": "Dynamo Makhachkala - Krylia Sovetov"
+    },
+    {
+     "l": 63,
+     "d": "2026-12-05",
+     "reason": "unmapped clubs",
+     "match": "Akron Tolyatti - Gazovik Orenburg"
+    },
+    {
+     "l": 71,
+     "d": "2026-12-05",
+     "reason": "unmapped clubs",
+     "match": "Amed SFK - Alanyaspor"
+    },
+    {
+     "l": 71,
+     "d": "2026-12-06",
+     "reason": "unmapped clubs",
+     "match": "Erzurum BB - Kocaelispor"
+    },
+    {
+     "l": 135,
+     "d": "2026-12-06",
+     "reason": "unmapped clubs",
+     "match": "Asteras Tripoli - Kifisia"
+    }
+   ]
+  },
+  "days": [
+   "20261128",
+   "20261129",
+   "20261130",
+   "20261201",
+   "20261202",
+   "20261203",
+   "20261204",
+   "20261205",
+   "20261206",
+   "20261207",
+   "20261208",
+   "20261209"
+  ],
+  "dayFailures": [],
+  "leagueFailures": [],
+  "orphans": [],
+  "repairedStandings": [
+   {
+    "l": 130,
+    "name": "MLS",
+    "rows": 30
+   }
+  ],
+  "applied": 1,
+  "kinds": {
+   "standings": 1
+  },
+  "problems": 0,
+  "problemList": [],
+  "datasetAfter": {
+   "fixtures": 8601,
+   "leagues": 33
+  },
+  "changes": [
+   {
+    "id": 130,
+    "l": 130,
+    "kind": "standings",
+    "from": "",
+    "to": "30 rows"
+   }
+  ],
+  "provider": {
+   "transport": "direct",
+   "calls": 0,
+   "retries": 0,
+   "failures": 0,
+   "elapsedMs": 6465
+  },
+  "elapsedMs": 6462,
+  "alerts": [
+   {
+    "level": "warn",
+    "code": "standings-drift",
+    "message": "5 competition(s) disagree with their own results"
+   },
+   {
+    "level": "warn",
+    "code": "stale-fixtures",
+    "message": "86 past fixture(s) still open"
+   }
+  ]
+ },
+ "runs": [
+  {
+   "at": "2026-12-08T12:10:53.293Z",
+   "mode": "audit",
+   "ok": true,
+   "changed": 0,
+   "provider": {
+    "transport": "proxy:https://kestrel-football-intelligence.onrender.com",
+    "calls": 60,
+    "retries": 48,
+    "failures": 10,
+    "elapsedMs": 28614
+   }
+  },
+  {
+   "at": "2026-12-08T12:13:46.770Z",
+   "mode": "audit",
+   "ok": true,
+   "changed": 0,
+   "provider": {
+    "transport": "proxy:https://kestrel-football-intelligence.onrender.com",
+    "calls": 43,
+    "retries": 31,
+    "failures": 10,
+    "elapsedMs": 151349
+   }
+  },
+  {
+   "at": "2026-12-08T12:16:31.576Z",
+   "mode": "audit",
+   "ok": true,
+   "changed": 0,
+   "provider": {
+    "transport": "direct",
+    "calls": 0,
+    "retries": 0,
+    "failures": 0,
+    "elapsedMs": 27949
+   }
+  },
+  {
+   "at": "2026-12-08T12:17:50.348Z",
+   "mode": "audit",
+   "ok": true,
+   "changed": 0,
+   "provider": {
+    "transport": "direct",
+    "calls": 0,
+    "retries": 0,
+    "failures": 0,
+    "elapsedMs": 21820
+   }
+  },
+  {
+   "at": "2026-12-08T12:18:23.769Z",
+   "mode": "incremental",
+   "ok": true,
+   "changed": 185,
+   "problems": 0,
+   "provider": {
+    "transport": "direct",
+    "calls": 0,
+    "retries": 0,
+    "failures": 0,
+    "elapsedMs": 15565
+   }
+  },
+  {
+   "at": "2026-12-08T12:19:11.940Z",
+   "mode": "incremental",
+   "ok": true,
+   "changed": 45,
+   "problems": 0,
+   "provider": {
+    "transport": "direct",
+    "calls": 0,
+    "retries": 0,
+    "failures": 0,
+    "elapsedMs": 5698
+   }
+  },
+  {
+   "at": "2026-12-08T12:20:47.687Z",
+   "mode": "audit",
+   "ok": true,
+   "changed": 0,
+   "provider": {
+    "transport": "direct",
+    "calls": 0,
+    "retries": 0,
+    "failures": 0,
+    "elapsedMs": 6284
+   }
+  },
+  {
+   "at": "2026-12-08T12:22:07.624Z",
+   "mode": "audit",
+   "ok": true,
+   "changed": 0,
+   "provider": {
+    "transport": "direct",
+    "calls": 0,
+    "retries": 0,
+    "failures": 0,
+    "elapsedMs": 9752
+   }
+  },
+  {
+   "at": "2026-12-08T12:22:36.148Z",
+   "mode": "incremental",
+   "ok": true,
+   "changed": 28,
+   "problems": 0,
+   "provider": {
+    "transport": "direct",
+    "calls": 0,
+    "retries": 0,
+    "failures": 0,
+    "elapsedMs": 7761
+   }
+  },
+  {
+   "at": "2026-12-08T12:22:52.618Z",
+   "mode": "incremental",
+   "ok": true,
+   "changed": 0,
+   "provider": {
+    "transport": "direct",
+    "calls": 0,
+    "retries": 0,
+    "failures": 0,
+    "elapsedMs": 6336
+   }
+  },
+  {
+   "at": "2026-12-08T12:29:36.364Z",
+   "mode": "apply",
+   "ok": true,
+   "changed": 10,
+   "problems": 0,
+   "provider": {
+    "transport": "direct",
+    "calls": 0,
+    "retries": 0,
+    "failures": 0,
+    "elapsedMs": 392
+   }
+  },
+  {
+   "at": "2026-12-08T12:29:48.497Z",
+   "mode": "incremental",
+   "ok": true,
+   "changed": 10,
+   "problems": 0,
+   "provider": {
+    "transport": "direct",
+    "calls": 0,
+    "retries": 0,
+    "failures": 0,
+    "elapsedMs": 9211
+   }
+  },
+  {
+   "at": "2026-12-08T12:31:29.478Z",
+   "mode": "incremental",
+   "ok": true,
+   "changed": 0,
+   "provider": {
+    "transport": "direct",
+    "calls": 0,
+    "retries": 0,
+    "failures": 0,
+    "elapsedMs": 5987
+   }
+  },
+  {
+   "at": "2026-12-08T12:31:53.701Z",
+   "mode": "apply",
+   "ok": true,
+   "changed": 3,
+   "problems": 0,
+   "provider": {
+    "transport": "direct",
+    "calls": 0,
+    "retries": 0,
+    "failures": 0,
+    "elapsedMs": 69
+   }
+  },
+  {
+   "at": "2026-12-08T12:32:03.414Z",
+   "mode": "incremental",
+   "ok": true,
+   "changed": 1,
+   "problems": 0,
+   "provider": {
+    "transport": "direct",
+    "calls": 0,
+    "retries": 0,
+    "failures": 0,
+    "elapsedMs": 6465
+   }
+  }
+ ],
+ "consecutiveFailures": 0
+}

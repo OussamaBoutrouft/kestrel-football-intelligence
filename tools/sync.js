@@ -23,6 +23,7 @@
 const fs = require('fs');
 const path = require('path');
 const provider = require('./provider.js');
+const fallback = require('./fallback-espn.js');
 
 const ROOT = path.join(__dirname, '..');
 const DATA = path.join(ROOT, 'assets', 'js', 'data');
@@ -195,6 +196,63 @@ function derivedTable(db, leagueId) {
     .map(r => ({ t: r.id, pl: r.pl, w: r.w, d: r.d, l: r.l, gf: r.gf, ga: r.ga, pts: r.pts, form: r.results.slice(-5).reverse().join('') }));
 }
 
+/* A club id that no longer exists in the squad index cannot be read by the
+   app: it renders as an empty row. Drop the dangling reference only - the
+   club itself, its players and its fixtures are untouched. */
+function sanitise(db) {
+  const known = new Set((db.teams || []).map(t => Number(t.id)));
+  const fixed = [];
+  (db.leagues || []).forEach(lg => {
+    const list = Array.isArray(lg.teams) ? lg.teams : [];
+    const kept = list.filter(t => known.has(Number(t)));
+    if (kept.length !== list.length) {
+      fixed.push({ l: lg.id, name: lg.short || lg.name, removed: list.length - kept.length });
+      lg.teams = kept;
+    }
+  });
+  return fixed;
+}
+
+/* A competition whose standings were never built (split seasons, knockout
+   formats) gets them derived from its own results. This is a pure function of
+   data already validated, so it can never introduce a wrong number - and it
+   guarantees every competition is ranked with the same calculation method. */
+function repairStandings(db, patch) {
+  const out = [];
+  (db.leagues || []).forEach(lg => {
+    if ((patch.tables || []).some(t => Number(t.l) === Number(lg.id))) return;
+    const rows = Array.isArray(lg.table) ? lg.table : [];
+    const derived = derivedTable(db, lg.id);
+    if (!derived || !derived.length) return;
+    if (!rows.length) { out.push({ l: lg.id, name: lg.short || lg.name, rows: derived, derived: true, reason: 'missing' }); return; }
+    /* A table published by the provider is authoritative - it carries point
+       deductions and tie-breaks results alone cannot reproduce. It is only
+       replaced when it is behind the results we hold, which happens when a
+       result lands later than the last published table. */
+    if (lg.derived) {
+      if (JSON.stringify(rows) !== JSON.stringify(derived)) out.push({ l: lg.id, name: lg.short || lg.name, rows: derived, derived: true, reason: 'live' });
+      return;
+    }
+    const stored = new Map(rows.map(r => [Number(r.t), r]));
+    let behind = 0;
+    let ahead = 0;
+    derived.forEach(d => {
+      const s = stored.get(Number(d.t));
+      if (!s) return;
+      if (d.pl > s.pl) behind++;
+      else if (d.pl < s.pl) ahead++;
+    });
+    if (behind && !ahead) {
+      const same = JSON.stringify(rows) === JSON.stringify(derived);
+      if (!same) out.push({ l: lg.id, name: lg.short || lg.name, rows: derived, derived: true, reason: 'behind', behind });
+    } else if (lg.derived && behind) {
+      const same = JSON.stringify(rows) === JSON.stringify(derived);
+      if (!same) out.push({ l: lg.id, name: lg.short || lg.name, rows: derived, derived: true, reason: 'live' });
+    }
+  });
+  return out;
+}
+
 /* Compare the stored table with the one our own results imply. */
 function tableDrift(db, leagueId) {
   const lg = (db.leagues || []).find(l => l.id === leagueId);
@@ -244,7 +302,15 @@ function applyPatch(db, patch) {
   (patch.fixtures || []).forEach(ch => {
     const f = index.byId.get(String(ch.id));
     if (!f) { problems.push('missing fixture ' + ch.id); return; }
-    /* A finished score is never blanked out by a partial provider record. */
+    /* A finished score is never blanked out by a partial provider record.
+       An explicit reset is the one exception: it is used to withdraw a result
+       that no provider vouches for, and it is logged like any other change. */
+    if (ch.reset) {
+      const was = { hg: f.hg, ag: f.ag, fin: f.fin };
+      f.fin = false; f.started = false; f.hg = null; f.ag = null;
+      applied.push({ id: f.id, l: f.l, kind: 'reset', from: was.hg + '-' + was.ag + (was.fin ? ' FT' : ''), to: 'open' });
+      return;
+    }
     if (f.fin && ch.hg === null && ch.ag === null) { problems.push('refused to blank ' + ch.id); return; }
     const before = { hg: f.hg, ag: f.ag, fin: f.fin, started: f.started, ts: f.ts, d: f.d, r: f.r };
     if (ch.hg !== undefined) f.hg = ch.hg;
@@ -276,7 +342,8 @@ function applyPatch(db, patch) {
       t: r.t, pl: r.pl, w: r.w, d: r.d, l: r.l, gf: r.gf, ga: r.ga, pts: r.pts, form: r.form || ''
     }));
     if (entry.xg) lg.xg = entry.xg;
-    lg.computed = false;
+    lg.derived = !!entry.derived;
+    lg.computed = !!entry.derived;
     applied.push({ id: lg.id, l: lg.id, kind: 'standings', from: '', to: entry.rows.length + ' rows' });
   });
 
@@ -307,6 +374,7 @@ function persist(db, patch, applied, problems) {
   const kinds = summarise(applied);
   db.meta = Object.assign({}, db.meta, {
     v: now,
+    generated: new Date(now).toISOString(),
     fixtures: (db.fixtures || []).length,
     sync: {
       at: new Date(now).toISOString(),
@@ -373,6 +441,7 @@ function parseArgs(argv) {
     else if (/^--backlog(=|$)/.test(a)) { out.backlog = Number(a.split('=')[1] || 21) || 21; }
     else if (/^--patch-out=/.test(a)) { out.patchOut = a.split('=')[1]; out.write = false; }
     else if (/^--apply-patch=/.test(a)) { out.patchIn = a.split('=')[1]; out.mode = 'apply'; }
+    else if (a === '--fallback-only') out.fallbackOnly = true;
   });
   return out;
 }
@@ -398,20 +467,45 @@ async function runIncremental(db, opts, patch) {
   const dates = targetDates(db, opts);
   patch.days = dates;
   const index = indexDataset(db);
-  const payloads = await provider.pool(dates, 4, d => provider.matchesByDate(d));
   const failures = [];
-  payloads.forEach((p, i) => {
-    if (!p || p.error) { failures.push({ date: dates[i], error: (p && p.error) || 'empty' }); return; }
-    diffDay(db, p, patch, index);
-  });
+  if (!opts.fallbackOnly) {
+    const payloads = await provider.pool(dates, provider.BUDGET.concurrency, d => provider.matchesByDate(d));
+    payloads.forEach((p, i) => {
+      if (!p || p.error) { failures.push({ date: dates[i], error: (p && p.error) || 'empty' }); return; }
+      diffDay(db, p, patch, index);
+    });
+  }
   patch.dayFailures = failures;
+
+  /* Second provider: every competition fixture that is still open inside the
+     window gets a second opinion, so a throttled primary feed cannot leave a
+     result missing. Only clubs mapped with confidence are touched. */
+  const need = new Map();
+  (db.fixtures || []).forEach(f => {
+    if (f.fin || !f.d) return;
+    if (dates.indexOf(digits(f.d)) === -1) return;
+    if (fallback.SLUGS[f.l] == null) return;
+    need.set(f.l + '|' + f.d, { l: f.l, d: f.d });
+  });
+  if (need.size) {
+    const pairs = [...need.values()];
+    try {
+      const res = await fallback.reconcile(db, pairs, {});
+      const primary = new Set(patch.fixtures.map(c => String(c.id)));
+      res.fixtures.forEach(c => { if (!primary.has(String(c.id))) patch.fixtures.push(c); });
+      Object.keys(res.counts).forEach(k => bumpCount(patch, 'fb-' + k, res.counts[k]));
+      patch.fallback = { pairs: pairs.length, counts: res.counts, leagues: res.leagues, unresolved: res.unresolved.slice(0, 25) };
+    } catch (e) {
+      patch.fallback = { pairs: pairs.length, error: e.message };
+    }
+  }
   return patch;
 }
 
 async function runFull(db, opts, patch) {
   const leagues = (db.leagues || []).filter(l => l.id < 700000000);
   const index = indexDataset(db);
-  const payloads = await provider.pool(leagues, 3, l => provider.league(l.id));
+  const payloads = await provider.pool(leagues, provider.BUDGET.concurrency, l => provider.league(l.id));
   const failures = [];
   const drift = [];
   const orphans = [];
@@ -511,6 +605,7 @@ async function main(argv) {
     result.upcomingTables = driftChecks.length;
     result.stale = staleList(db);
     result.counts = patch.counts;
+    result.fallback = patch.fallback || null;
     result.days = patch.days || [];
     result.dayFailures = patch.dayFailures || [];
     result.leagueFailures = patch.leagueFailures || [];
@@ -521,15 +616,29 @@ async function main(argv) {
       result.patch = path.resolve(opts.patchOut);
     }
 
-    if (opts.write && (patch.fixtures.length || patch.add.length || patch.tables.length)) {
+    if (opts.write) {
+      const sanitised = sanitise(db);
+      if (sanitised.length) result.sanitised = sanitised;
       const res = applyPatch(db, patch);
-      const written = persist(db, patch, res.applied, res.problems);
-      result.applied = res.applied.length;
-      result.kinds = summarise(res.applied);
-      result.problems = res.problems.length;
-      result.problemList = res.problems.slice(0, 20);
-      result.datasetAfter = written.after;
-      result.changes = res.applied.slice(0, 50);
+      /* Standings repair runs on the patched fixtures, never on stale ones. */
+      const repaired = repairStandings(db, patch);
+      const rep = repaired.length
+        ? applyPatch(db, { tables: repaired.map(r => ({ l: r.l, rows: r.rows, derived: true })) })
+        : { applied: [], problems: [] };
+      const applied = res.applied.concat(rep.applied);
+      result.repairedStandings = repaired.map(r => ({ l: r.l, name: r.name, rows: r.rows.length }));
+      if (applied.length || sanitised.length) {
+        const written = persist(db, patch, applied, res.problems.concat(rep.problems));
+        result.applied = applied.length;
+        result.kinds = summarise(applied);
+        result.problems = res.problems.length + rep.problems.length;
+        result.problemList = res.problems.concat(rep.problems).slice(0, 20);
+        result.datasetAfter = written.after;
+        result.changes = applied.slice(0, 50);
+      } else {
+        result.applied = 0;
+        result.dryRun = true;
+      }
     } else {
       result.applied = 0;
       result.dryRun = true;
@@ -558,6 +667,6 @@ async function main(argv) {
   }
 }
 
-module.exports = { main, applyPatch, derivedTable, tableDrift, readDataset, providerTable, normaliseMatch };
+module.exports = { main, applyPatch, derivedTable, tableDrift, readDataset, providerTable, normaliseMatch, repairStandings, persist, writeAtomic };
 
 if (require.main === module) { main(); }

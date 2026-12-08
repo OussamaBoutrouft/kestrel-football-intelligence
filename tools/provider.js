@@ -27,10 +27,14 @@ const UA = {
   'Referer': 'https://www.fotmob.com/'
 };
 
+/* The public feed throttles bursts: pacing and concurrency are first-class
+   settings, and the defaults are deliberately gentle. */
 const BUDGET = {
-  minIntervalMs: Number(process.env.KESTREL_FEED_INTERVAL_MS || 250) || 250,
+  minIntervalMs: Number(process.env.KESTREL_FEED_INTERVAL_MS || 1500) || 1500,
+  concurrency: Math.max(1, Number(process.env.KESTREL_FEED_CONCURRENCY || 2) || 2),
   maxPerDay: Number(process.env.KESTREL_FEED_DAILY_BUDGET || 6000) || 6000,
   retries: Number(process.env.KESTREL_FEED_RETRIES || 3) || 3,
+  backoffMs: Number(process.env.KESTREL_FEED_BACKOFF_MS || 1500) || 1500,
   timeoutMs: Number(process.env.KESTREL_FEED_TIMEOUT_MS || 20000) || 20000
 };
 
@@ -107,7 +111,7 @@ async function withRetry(label, fn) {
       if (status && status >= 400 && status < 500 && status !== 429) throw e;
       if (attempt === BUDGET.retries) break;
       stats.retries += 1;
-      const backoff = Math.min(8000, 400 * Math.pow(2, attempt)) + Math.floor(Math.random() * 250);
+      const backoff = Math.min(30000, BUDGET.backoffMs * Math.pow(2, attempt)) + Math.floor(Math.random() * 400);
       await sleep(backoff);
     }
   }

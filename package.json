@@ -10,6 +10,7 @@
     "sync": "node tools/sync.js",
     "sync:full": "node tools/sync.js --full",
     "sync:audit": "node tools/sync.js --audit",
+    "verify": "node tools/verify-results.js",
     "revalue": "node tools/revalue.js --write"
   },
   "engines": {

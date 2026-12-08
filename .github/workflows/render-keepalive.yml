@@ -1,12 +1,13 @@
 name: Kestrel synchronisation
 
 # Permanent, fully automatic data pipeline.
-#   */30  incremental sync  : matchday window + every fixture that should be
-#                             decided, patched in place, committed when changed.
-#   6h     full reconcile   : squads, player metrics, standings and the whole
-#                             season's fixtures, plus an audit report.
-# Every entry is logged in .kestrel-sync/ (committed) and a failing run turns
-# the workflow red, which is the alerting channel.
+#   */30  incremental sync : every fixture that should be decided, plus the
+#                            recent window, reconciled against the primary feed
+#                            and the fallback feed, patched in place.
+#   6h    full reconcile   : squads, player metrics, standings, whole season.
+# Committed data is the durable copy: the web instance has an ephemeral disk,
+# so a redeploy replays whatever this workflow last committed.
+# A red run is the alerting channel; per-run details land in .kestrel-sync/.
 on:
   schedule:
     - cron: '*/30 * * * *'
@@ -24,7 +25,10 @@ jobs:
   incremental:
     if: github.event.schedule != '15 */6 * * *'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
+    env:
+      KESTREL_FEED_RETRIES: '2'
+      KESTREL_FEED_CONCURRENCY: '2'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -34,6 +38,10 @@ jobs:
         run: npm ci --omit=dev || npm install --omit=dev
       - name: Synchronise matches
         run: node tools/sync.js --backlog=14
+      - name: Surface alerts
+        if: always()
+        run: |
+          node -e "try{const r=require('./.kestrel-sync/report.json');(r.alerts||[]).forEach(a=>console.log(a.level==='crit'?'::error::'+a.message:'::warning::'+a.message));}catch(e){console.log('::warning::no report')}"
       - name: Verify dataset
         run: |
           node -e "const m=require('./assets/js/data/version.json'); console.log(JSON.stringify(m)); if(!(m.leagues>=33 && m.teams>500 && m.players>15000)) { console.error('Dataset regression blocked'); process.exit(1); }"
@@ -41,7 +49,7 @@ jobs:
         run: |
           git config user.name 'kestrel-bot'
           git config user.email 'bot@users.noreply.github.com'
-          git add assets/js/data .kestrel-sync
+          git add assets/js/data .kestrel-sync/journal.jsonl .kestrel-sync/team-map.json
           if git diff --cached --quiet; then echo 'No data change'; exit 0; fi
           git commit -m 'Auto-sync competition data'
           git push
@@ -52,7 +60,10 @@ jobs:
   full:
     if: github.event.schedule == '15 */6 * * *' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 50
+    env:
+      KESTREL_FEED_RETRIES: '2'
+      KESTREL_FEED_CONCURRENCY: '2'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -66,6 +77,10 @@ jobs:
         run: node tools/sync.js --full || true
       - name: Audit report
         run: node tools/sync.js --audit --backlog=14 || true
+      - name: Surface alerts
+        if: always()
+        run: |
+          node -e "try{const r=require('./.kestrel-sync/report.json');(r.alerts||[]).forEach(a=>console.log(a.level==='crit'?'::error::'+a.message:'::warning::'+a.message));}catch(e){console.log('::warning::no report')}"
       - name: Verify dataset
         run: |
           node -e "const m=require('./assets/js/data/version.json'); console.log(JSON.stringify(m)); if(!(m.leagues>=33 && m.teams>500 && m.players>15000)) { console.error('Dataset regression blocked'); process.exit(1); }"
@@ -73,7 +88,7 @@ jobs:
         run: |
           git config user.name 'kestrel-bot'
           git config user.email 'bot@users.noreply.github.com'
-          git add assets/js/data assets/img .kestrel-sync
+          git add assets/js/data assets/img .kestrel-sync/journal.jsonl .kestrel-sync/team-map.json
           if git diff --cached --quiet; then echo 'No data change'; exit 0; fi
           git commit -m 'Full refresh and reconcile'
           git push
