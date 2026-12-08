@@ -25,7 +25,6 @@
     { re: /^\/builder$/, key: 'builder' },
     { re: /^\/copilot$/, key: 'copilot' },
     { re: /^\/live$/, key: 'live' },
-    { re: /^\/world$/, key: 'world' },
     { re: /^\/analytics$/, key: 'analytics' },
     { re: /^\/ai$/, key: 'ai' },
     { re: /^\/pricing$/, key: 'pricing' },
@@ -38,7 +37,7 @@
   var NAV_MAP = {
     home: 'home', competitions: 'competitions', competitionsNew: 'competitions', league: 'competitions', team: 'competitions',
     fixtures: 'competitions', players: 'players', player: 'players', compare: 'players',
-    discover: 'discover', predictions: 'predictions', live: 'live', world: 'live',
+    discover: 'discover', predictions: 'predictions', live: 'live',
     analytics: 'analytics', ai: 'ai', account: 'account'
   };
 
@@ -47,7 +46,7 @@
     team: 'Club', fixtures: 'Fixtures', players: 'Player Database', player: 'Player Profile',
     compare: 'Comparison', discover: 'Discovery Lab', predictions: 'Match Predictions',
     trends: 'Match Trends', shortlist: 'Shortlists', reports: 'Scout Reports',
-    builder: 'XI Builder', copilot: 'Scout Copilot', live: 'Live Centre', world: 'World Coverage',
+    builder: 'XI Builder', copilot: 'Scout Copilot', live: 'Live Centre',
     analytics: 'Intelligence Lab', ai: 'AI Scout', pricing: 'Pricing', apps: 'Kestrel Mobile',
     account: 'Account', ops: 'Operations'
   };
@@ -179,7 +178,6 @@
     { href: '#/discover', label: 'nav.discovery' },
     { href: '#/predictions', label: 'nav.predictions' },
     { href: '#/live', label: 'nav.live' },
-    { href: '#/world', label: 'nav.world' },
     { grp: 'nav.groupWorkbench' },
     { href: '#/analytics', label: 'nav.analytics' },
     { href: '#/ai', label: 'nav.ai' },

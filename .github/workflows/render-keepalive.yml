@@ -41,18 +41,9 @@ jobs:
       - name: Merge today's matches
         run: node tools/match-refresh.js
 
-      # World layer: public-domain season archives (Asia, Africa, the Americas,
-      # Oceania and continental cups). Appends competitions the live feed does
-      # not cover, and refreshes scorelines in place.
-      - name: Merge world archives
-        run: node tools/world-refresh.js || echo 'world layer skipped'
-
-      - name: Publish archive overlay
-        run: node tools/world-overlay.js || echo 'overlay skipped'
-
       - name: Verify dataset
         run: |
-          node -e "const m=require('./assets/js/data/version.json'); console.log(JSON.stringify(m)); const live=(m.live&&m.live.leagues)||m.leagues; if(!(live>=33 && m.teams>500 && m.players>15000)) { console.error('Dataset regression blocked'); process.exit(1); }"
+          node -e "const m=require('./assets/js/data/version.json'); console.log(JSON.stringify(m)); if(!(m.leagues>=33 && m.teams>500 && m.players>15000)) { console.error('Dataset regression blocked'); process.exit(1); }"
 
       - name: Publish when data changed
         run: |

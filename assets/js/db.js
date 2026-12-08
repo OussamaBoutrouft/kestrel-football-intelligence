@@ -17,25 +17,6 @@
     D.leaders = raw.leaders || {};
     D.nations = raw.nations || {};
 
-    /* Archive overlay: the OpenFootball layer refreshes scores without
-       rewriting the main dataset, so a published result reaches the UI the
-       next time the page loads. Only known fixtures are patched. */
-    var overlay = global.KDO || null;
-    D.overlay = overlay ? { generated: overlay.generated, updated: overlay.updated || 0, scanned: overlay.scanned || 0, leagues: overlay.leagues || {} } : null;
-    if (overlay && overlay.fixtures) {
-      var patched = 0;
-      D.fixtures.forEach(function (f) {
-        var p = overlay.fixtures[f.id];
-        if (!p) return;
-        if (p.hg != null) { f.hg = p.hg; f.ag = p.ag; f.fin = true; }
-        if (p.ts) { f.ts = p.ts; f.d = String(p.ts).slice(0, 10); }
-        if (p.void) f.void = true;
-        f.src = f.src || 'fotmob';
-        patched++;
-      });
-      D.overlay.patched = patched;
-    }
-
     var assetV = D.meta.v || '1';
     D.teams.forEach(function (t) { if (t.logo && t.logo.indexOf('?') < 0) t.logo += '?v=' + assetV; });
     D.leagues.forEach(function (l) { if (l.logo && l.logo.indexOf('?') < 0) l.logo += '?v=' + assetV; });
