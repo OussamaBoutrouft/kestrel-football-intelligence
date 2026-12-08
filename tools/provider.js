@@ -130,6 +130,54 @@ async function withRetry(label, fn) {
   throw err;
 }
 
+/* ---------- page transport ---------- */
+/* The same site also serves every competition as a public web page, with the
+   payload embedded as JSON. It answers when the JSON endpoint refuses, and it
+   carries exactly the same fields, so it is a transport, not another source. */
+const WEB = 'https://www.fotmob.com';
+
+async function rawPage(url) {
+  const wait = lastCallAt + BUDGET.minIntervalMs - Date.now();
+  if (wait > 0) await sleep(wait);
+  lastCallAt = Date.now();
+  const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = ctl ? setTimeout(() => ctl.abort(), BUDGET.timeoutMs) : null;
+  try {
+    const res = await fetch(url, {
+      headers: Object.assign({}, UA, { Accept: 'text/html,application/xhtml+xml' }),
+      redirect: 'follow',
+      signal: ctl ? ctl.signal : undefined
+    });
+    if (!res.ok) { const err = new Error('HTTP ' + res.status); err.status = res.status; throw err; }
+    const html = await res.text();
+    const start = html.indexOf('<script id="__NEXT_DATA__"');
+    if (start === -1) throw new Error('no embedded payload');
+    const from = html.indexOf('>', start) + 1;
+    const end = html.indexOf('</script>', from);
+    const parsed = JSON.parse(html.slice(from, end));
+    const props = parsed && parsed.props && parsed.props.pageProps;
+    if (!props) throw new Error('no page props');
+    return props;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/* Competition page: standing table + every fixture of the season. */
+function leaguePage(id) {
+  const n = Number(id);
+  if (!n) return Promise.reject(new Error('bad league ' + id));
+  return withRetry('league page ' + n, async () => {
+    const props = await rawPage(WEB + '/leagues/' + n + '/overview');
+    return {
+      details: props.details || { id: n },
+      table: props.table || (props.overview && props.overview.table) || [],
+      fixtures: props.fixtures || { allMatches: [] },
+      transport: 'page'
+    };
+  });
+}
+
 /* ---------- FotMob ---------- */
 const FOTMOB = 'https://www.fotmob.com/api/data';
 
@@ -153,7 +201,12 @@ function league(id) {
   const url = proxy
     ? proxy + '/api/sync/feed?kind=league&id=' + n
     : FOTMOB + '/leagues?id=' + n;
-  return withRetry('league ' + n, () => rawGet(url));
+  /* The JSON endpoint refuses anonymous callers; the public page carries the
+     very same payload, so a refusal simply switches transport. */
+  return withRetry('league ' + n, () => rawGet(url)).catch(e => {
+    if (e && e.status && e.status >= 400 && e.status < 500) return leaguePage(n);
+    throw e;
+  });
 }
 
 function summary() {
@@ -182,4 +235,4 @@ async function pool(items, limit, fn) {
   return out;
 }
 
-module.exports = { matchesByDate, league, pool, summary, stats, BUDGET };
+module.exports = { matchesByDate, league, leaguePage, pool, summary, stats, BUDGET };

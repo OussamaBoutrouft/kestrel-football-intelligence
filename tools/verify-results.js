@@ -64,8 +64,15 @@ async function main() {
         if (!st || !st.completed) return;
         const h = reverse.get(st.homeId), a = reverse.get(st.awayId);
         if (!h || !a) return;
-        known.set(h + '|' + a, { hg: st.homeScore, ag: st.awayScore });
-        known.set(a + '|' + h, { hg: st.awayScore, ag: st.homeScore });
+        const score = { hg: st.homeScore, ag: st.awayScore };
+        const rev = { hg: st.awayScore, ag: st.homeScore };
+        known.set(h + '|' + a, Object.assign({ d: day }, score));
+        known.set(a + '|' + h, Object.assign({ d: day }, rev));
+        /* Same pairing keyed by the day it was really played: a two-legged
+           tie repeats the pairing a few days apart, and each leg must be
+           compared with its own scores, not with the other leg's. */
+        known.set(h + '|' + a + '|' + day, score);
+        known.set(a + '|' + h + '|' + day, rev);
       });
     }
 
@@ -80,7 +87,18 @@ async function main() {
       /* Not found is not proof of a wrong result: the second provider may
          simply not cover that competition. Reported, never withdrawn. */
       if (!ev) { report.unknown.push({ id: f.id, l: leagueId, d: f.d, score: f.hg + '-' + f.ag }); continue; }
+      /* Our naive day is the moment the match started, the second provider's
+         is the day it ended: a late kick-off lands on the next day. The same
+         pairing can also be played twice in a week, so the day decides. */
+      const day0 = Date.parse(f.d + 'T00:00:00Z');
+      const around = [f.d, new Date(day0 + 864e5).toISOString().slice(0, 10), new Date(day0 - 864e5).toISOString().slice(0, 10)];
+      const pick = (h, a) => around.map(d => known.get(h + '|' + a + '|' + d)).filter(Boolean);
+      const printed = [...pick(Number(f.h), Number(f.a)), ev];
+      const reversed = [...pick(Number(f.a), Number(f.h)), known.get(Number(f.a) + '|' + Number(f.h))].filter(Boolean);
+      const ours = f.hg + '-' + f.ag;
+      if (printed.some(s => s.hg + '-' + s.ag === ours) || reversed.some(s => s.ag + '-' + s.hg === ours)) { report.agree++; continue; }
       if (ev.hg === f.hg && ev.ag === f.ag) { report.agree++; continue; }
+
       report.disagree.push({ id: f.id, l: leagueId, d: f.d, ours: f.hg + '-' + f.ag, theirs: ev.hg + '-' + ev.ag });
       patch.fixtures.push({ id: f.id, l: leagueId, hg: ev.hg, ag: ev.ag, fin: true, started: true });
     }

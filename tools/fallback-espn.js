@@ -220,6 +220,24 @@ function eventState(event) {
 }
 
 /* Reconcile a set of (league, date) pairs through the fallback provider. */
+/* A result the fallback has just confirmed from a second provider is certain;
+   a result already in the dataset is assumed correct. Either way the table has
+   to be worth more than a line that may simply not have been published yet,
+   so a recomputation only replaces a table that proves itself broken: a club
+   with fewer matches played than results it already has. */
+function tableProvablyStale(db, leagueId) {
+  const lg = (db.leagues || []).find(l => l.id === Number(leagueId));
+  if (!lg || !lg.table || !lg.table.length) return false;
+  if (lg.derived) return true;
+  const played = new Map();
+  (db.fixtures || []).forEach(f => {
+    if (f.l !== lg.id || !f.fin) return;
+    played.set(Number(f.h), (played.get(Number(f.h)) || 0) + 1);
+    played.set(Number(f.a), (played.get(Number(f.a)) || 0) + 1);
+  });
+  return lg.table.some(r => (played.get(Number(r.t)) || 0) > Number(r.pl || 0));
+}
+
 async function reconcile(db, pairs, opts) {
   const patch = { fixtures: [], add: [], counts: {}, leagues: {}, unresolved: [] };
   const cache = loadCache();
@@ -318,4 +336,4 @@ function coverage() {
   return { providers: ['fotmob', 'espn'], mapped: Object.keys(SLUGS).length, slugs: SLUGS };
 }
 
-module.exports = { SLUGS, reconcile, similarity, buildMapping, leagueMapping, coverage, teams, scoreboard, eventState };
+module.exports = { SLUGS, reconcile, similarity, buildMapping, leagueMapping, coverage, teams, scoreboard, eventState, tableProvablyStale };

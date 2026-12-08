@@ -213,6 +213,8 @@ function sanitise(db) {
   return fixed;
 }
 
+/* `mode` is 'lock': a league that already carries a repaired table (locked) is
+   left alone, so a pass that changes nothing publishes nothing. */
 /* A competition whose standings were never built (split seasons, knockout
    formats) gets them derived from its own results. This is a pure function of
    data already validated, so it can never introduce a wrong number - and it
@@ -221,6 +223,7 @@ function repairStandings(db, patch) {
   const out = [];
   (db.leagues || []).forEach(lg => {
     if ((patch.tables || []).some(t => Number(t.l) === Number(lg.id))) return;
+    if (patch.mode === 'lock' && lg.derivedFrom === 'repair') return;
     const rows = Array.isArray(lg.table) ? lg.table : [];
     const derived = derivedTable(db, lg.id);
     if (!derived || !derived.length) return;
@@ -230,7 +233,56 @@ function repairStandings(db, patch) {
        replaced when it is behind the results we hold, which happens when a
        result lands later than the last published table. */
     if (lg.derived) {
-      if (JSON.stringify(rows) !== JSON.stringify(derived)) out.push({ l: lg.id, name: lg.short || lg.name, rows: derived, derived: true, reason: 'live' });
+      const same = rows.length === derived.length && derived.every((d, i) => {
+        const s = rows[i];
+        return s && Number(s.t) === Number(d.t) && Number(s.pl) === Number(d.pl) && Number(s.pts) === Number(d.pts) &&
+          Number(s.gf) === Number(d.gf) && Number(s.ga) === Number(d.ga);
+      });
+      if (!same) out.push({ l: lg.id, name: lg.short || lg.name, rows: derived, derived: true, reason: 'live' });
+      return;
+    }
+    /* A table that multiplies rows by an extra competition (clausura phases,
+       play-offs) looks behind every time it is read, because the fixtures list
+       both phases. Rows are matched by club, never by position, and the table
+       is only replaced when it truly contradicts the results: a club with
+       fewer matches played than results it already has. */
+    const byClub = new Map(rows.map(r => [Number(r.t), r]));
+    const underplayed = derived.filter(d => { const s = byClub.get(Number(d.t)); return s && Number(s.pl) < Number(d.pl); });
+    if (underplayed.length) { out.push({ l: lg.id, name: lg.short || lg.name, rows: derived, derived: true, repaired: true, reason: 'contradicts results', behind: underplayed.length }); return; }
+    /* Points come from results: the provider decides ties, deductions and
+       order, never arithmetic. A published table whose own numbers no longer
+       add up has already absorbed a match that a later correction moved, and
+       only that correction can be put right without losing the provider's
+       ordering. Everything else in the table is left exactly as published. */
+    const offBy = derived.filter(d => {
+      const s = byClub.get(Number(d.t));
+      /* a deduction only lowers the total: a table that is *lower* is trusted */
+      return s && Number(d.pl) === Number(s.pl) && Number(d.pts) > Number(s.pts);
+    });
+    /* Rows playing the same number of matches as our results imply but a
+       different W/D/L: a stored result we corrected moved a win into a loss.
+       A genuine deduction lowers points without touching the wins. */
+    const shifted = derived.filter(d => {
+      const s = byClub.get(Number(d.t));
+      return s && Number(d.pl) === Number(s.pl) && Number(d.pts) === Number(s.pts) &&
+        (Number(d.w) !== Number(s.w) || Number(d.d) !== Number(s.d) || Number(d.gf) !== Number(s.gf));
+    });
+    if (offBy.length || shifted.length) {
+      const fixed = rows.map(r => {
+        const d = derived.find(x => Number(x.t) === Number(r.t));
+        if (!d || Number(d.pl) !== Number(r.pl) || Number(d.pts) <= Number(r.pts)) return r;
+        return Object.assign({}, r, { w: d.w, d: d.d, l: d.l, pts: d.pts, gf: d.gf, ga: d.ga });
+      });
+      /* A table that also trails the fixture list is not worth patching line
+         by line: only a recount from the fixtures themselves can say what is
+         true. It is rebuilt, and the lock keeps it from flipping back. */
+      const trailing = derived.some(d => { const s = byClub.get(Number(d.t)); return s && Number(s.pl) < Number(d.pl); });
+      if (trailing) {
+        const behind = derived.filter(d => { const s = byClub.get(Number(d.t)); return s && Number(s.pl) < Number(d.pl); }).length;
+        out.push({ l: lg.id, name: lg.short || lg.name, rows: derived, derived: true, repaired: true, reason: 'recount', behind });
+      } else {
+        out.push({ l: lg.id, name: lg.short || lg.name, rows: fixed, derived: false, partial: true, repaired: true, reason: 'arithmetic', offBy: offBy.length, shifted: shifted.length });
+      }
       return;
     }
     const stored = new Map(rows.map(r => [Number(r.t), r]));
@@ -338,13 +390,45 @@ function applyPatch(db, patch) {
     const lg = (db.leagues || []).find(l => l.id === Number(entry.l));
     if (!lg) { problems.push('unknown league ' + entry.l); return; }
     if (!entry.rows || !entry.rows.length) return;
-    lg.table = entry.rows.map(r => ({
+    const next = entry.rows.map(r => ({
       t: r.t, pl: r.pl, w: r.w, d: r.d, l: r.l, gf: r.gf, ga: r.ga, pts: r.pts, form: r.form || ''
     }));
-    if (entry.xg) lg.xg = entry.xg;
-    lg.derived = !!entry.derived;
-    lg.computed = !!entry.derived;
-    applied.push({ id: lg.id, l: lg.id, kind: 'standings', from: '', to: entry.rows.length + ' rows' });
+    /* Only count a standing as applied when it really moved: the table comes
+       back with the fixtures, so most passes bring an identical one. */
+    const same = (lg.table || []).length === next.length && next.every((r, i) => {
+      const o = lg.table[i];
+      return o && Number(o.t) === Number(r.t) && Number(o.pl) === Number(r.pl) && Number(o.pts) === Number(r.pts) &&
+        Number(o.w) === Number(r.w) && Number(o.d) === Number(r.d) && Number(o.l) === Number(r.l) &&
+        Number(o.gf) === Number(r.gf) && Number(o.ga) === Number(r.ga);
+    });
+    const fromBefore = (lg.derivedFrom || '') + (lg.locked ? '+' : '');
+    const wantedDerived = entry.repaired ? true : !!entry.derived;
+    let flagMoved = (lg.derived !== wantedDerived) || (lg.computed !== !!entry.derived);
+    /* The caller may have already installed these rows, typically when the
+       payload was applied to the in-memory set: whatever it holds now is what
+       is written, and the two orders never fight each other. */
+    const changed = !same || flagMoved;
+    if (!same) {
+      lg.table = next;
+      if (entry.xg) lg.xg = entry.xg;
+    }
+    /* A plain provider table leaves the flags exactly as it found them, and a
+       repaired one marks the league as locked until the provider publishes a
+       table that does not contradict a single result. */
+    if (entry.repaired) {
+      lg.derived = true;
+      lg.computed = true;
+      lg.derivedFrom = 'repair';
+    } else {
+      lg.derived = !!entry.derived;
+      lg.computed = !!entry.derived;
+      if (!entry.derived) lg.derivedFrom = '';
+    }
+    const fromMoved = fromBefore !== ((lg.derivedFrom || '') + (lg.locked ? '+' : ''));
+    flagMoved = flagMoved || fromMoved;
+
+    if (!changed && !flagMoved) return;  /* identical rows and no flag moved: nothing to publish */
+    applied.push({ id: lg.id, l: lg.id, kind: 'standings', from: same ? 'same table' : '', to: entry.rows.length + ' rows' });
   });
 
   if (applied.length) db.fixtures.sort((a, b) => (a.ts === b.ts ? 0 : a.ts < b.ts ? -1 : 1));
@@ -482,6 +566,23 @@ async function runIncremental(db, opts, patch) {
   }
   patch.dayFailures = failures;
 
+  /* Every competition that still has a match to play is re-read in full: its
+     calendar and its official table arrive together, so the ranking moves the
+     moment a result does. */
+  if (!opts.fallbackOnly) {
+    const live = new Set();
+    (db.fixtures || []).forEach(f => {
+      if (f.fin || !f.d) return;
+      if (dates.indexOf(digits(f.d)) === -1) return;
+      live.add(f.l);
+    });
+    patch.liveLeagues = [...live];
+    if (live.size) {
+      const leagueFails = await refreshCompetitions(db, patch, index, live);
+      patch.competitionFailures = leagueFails;
+    }
+  }
+
   /* Second provider: every competition fixture that is still open inside the
      window gets a second opinion, so a throttled primary feed cannot leave a
      result missing. Only clubs mapped with confidence are touched. */
@@ -500,11 +601,74 @@ async function runIncremental(db, opts, patch) {
       res.fixtures.forEach(c => { if (!primary.has(String(c.id))) patch.fixtures.push(c); });
       Object.keys(res.counts).forEach(k => bumpCount(patch, 'fb-' + k, res.counts[k]));
       patch.fallback = { pairs: pairs.length, counts: res.counts, leagues: res.leagues, unresolved: res.unresolved.slice(0, 25) };
+    /* A table that contradicts the results already stored is a defect, not a
+       missing publication: it is recomputed right away, whatever the provider
+       publishes or refuses. */
+    (db.leagues || []).forEach(lg => {
+      if (patch.tables.some(t => Number(t.l) === Number(lg.id))) return;
+      if (lg.derivedFrom === 'repair') return;
+      if (!fallback.tableProvablyStale(db, lg.id)) return;
+      const rows = derivedTable(db, lg.id);
+      if (!rows || !rows.length) return;
+      patch.tables.push({ l: Number(lg.id), rows, derived: true });
+      bumpCount(patch, 'tableRebuilt');
+    });
     } catch (e) {
       patch.fallback = { pairs: pairs.length, error: e.message };
     }
   }
   return patch;
+}
+
+/* One competition payload -> fixture changes and, when the provider publishes
+   one, the official standing table. Shared by the full pass and by the
+   snowball pass that refreshes the competitions still being played. */
+function applyLeaguePayload(db, lg, p, patch, index, orphans) {
+  const table = providerTable(p);
+  if (table && table.rows.length) { patch.tables.push({ l: lg.id, rows: table.rows, xg: table.xg }); bumpCount(patch, 'table'); }
+
+  const all = (p.fixtures && p.fixtures.allMatches) || [];
+  const seen = new Set();
+  const teamIds = new Set((db.teams || []).map(t => Number(t.id)));
+  for (const m of all) {
+    const ext = normaliseMatch(lg.id, m);
+    if (!ext) continue;
+    seen.add(String(ext.id));
+    const hit = index.byId.get(String(ext.id)) || index.bySig.get(signature(ext.l, ext.d, ext.h, ext.a));
+    if (hit) {
+      const change = diffFixture(hit, ext);
+      if (change) { const kind = change.__kind || 'meta'; delete change.__kind; change.l = hit.l; patch.fixtures.push(change); bumpCount(patch, kind); }
+      bumpCount(patch, 'checked');
+    } else {
+      if (!teamIds.has(ext.h) || !teamIds.has(ext.a)) continue;
+      patch.add.push({ id: ext.id, l: ext.l, r: ext.r, d: ext.d, ts: ext.ts, h: ext.h, a: ext.a, hg: ext.hg, ag: ext.ag, fin: ext.fin, started: ext.started });
+      bumpCount(patch, ext.fin ? 'addedResult' : 'addedFixture');
+    }
+  }
+  if (orphans) {
+    (db.fixtures || []).filter(f => f.l === lg.id).forEach(f => {
+      if (seen.has(String(f.id))) return;
+      orphans.push({ id: f.id, l: lg.id, name: lg.short || lg.name, d: f.d, fin: !!f.fin });
+    });
+  }
+  return seen;
+}
+
+/* Refresh the competitions that still have matches to play: their table and
+   their fixtures come back together, so a ranking can never lag behind a
+   result the same pass has just written. */
+async function refreshCompetitions(db, patch, index, leagueIds) {
+  const leagues = (db.leagues || []).filter(l => leagueIds.has(l.id));
+  if (!leagues.length) return [];
+  const payloads = await provider.pool(leagues, provider.BUDGET.concurrency, l => provider.leaguePage(l.id));
+  const failures = [];
+  payloads.forEach((p, i) => {
+    const lg = leagues[i];
+    if (!p || p.error) { failures.push({ league: lg.id, name: lg.short || lg.name, error: (p && p.error) || 'unreachable' }); return; }
+    applyLeaguePayload(db, lg, p, patch, index, null);
+    bumpCount(patch, 'leaguesRefreshed');
+  });
+  return failures;
 }
 
 async function runFull(db, opts, patch) {
@@ -518,31 +682,7 @@ async function runFull(db, opts, patch) {
   payloads.forEach((p, i) => {
     const lg = leagues[i];
     if (!p || p.error || !p.details) { failures.push({ league: lg.id, name: lg.short || lg.name, error: (p && p.error) || 'unreachable' }); return; }
-    const table = providerTable(p);
-    if (table && table.rows.length) patch.tables.push({ l: lg.id, rows: table.rows, xg: table.xg });
-
-    const all = (p.fixtures && p.fixtures.allMatches) || [];
-    const seen = new Set();
-    for (const m of all) {
-      const ext = normaliseMatch(lg.id, m);
-      if (!ext) continue;
-      seen.add(String(ext.id));
-      const hit = index.byId.get(String(ext.id)) || index.bySig.get(signature(ext.l, ext.d, ext.h, ext.a));
-      if (hit) {
-        const change = diffFixture(hit, ext);
-        if (change) { const kind = change.__kind || 'meta'; delete change.__kind; change.l = hit.l; patch.fixtures.push(change); bumpCount(patch, kind); }
-        bumpCount(patch, 'checked');
-      } else {
-        const teamIds = new Set((db.teams || []).map(t => Number(t.id)));
-        if (!teamIds.has(ext.h) || !teamIds.has(ext.a)) continue;
-        patch.add.push({ id: ext.id, l: ext.l, r: ext.r, d: ext.d, ts: ext.ts, h: ext.h, a: ext.a, hg: ext.hg, ag: ext.ag, fin: ext.fin, started: ext.started });
-        bumpCount(patch, ext.fin ? 'addedResult' : 'addedFixture');
-      }
-    }
-    (db.fixtures || []).filter(f => f.l === lg.id).forEach(f => {
-      if (seen.has(String(f.id))) return;
-      orphans.push({ id: f.id, l: lg.id, name: lg.short || lg.name, d: f.d, fin: !!f.fin });
-    });
+    applyLeaguePayload(db, lg, p, patch, index, orphans);
   });
 
   patch.leagueFailures = failures;
@@ -612,6 +752,8 @@ async function main(argv) {
     result.counts = patch.counts;
     result.fallback = patch.fallback || null;
     result.days = patch.days || [];
+    result.liveLeagues = patch.liveLeagues || [];
+    result.competitionFailures = patch.competitionFailures || [];
     result.dayFailures = patch.dayFailures || [];
     result.leagueFailures = patch.leagueFailures || [];
     result.orphans = patch.orphans || [];
@@ -626,11 +768,63 @@ async function main(argv) {
       if (sanitised.length) result.sanitised = sanitised;
       const res = applyPatch(db, patch);
       /* Standings repair runs on the patched fixtures, never on stale ones. */
-      const repaired = repairStandings(db, patch);
-      const rep = repaired.length
-        ? applyPatch(db, { tables: repaired.map(r => ({ l: r.l, rows: r.rows, derived: true })) })
+      const repaired = repairStandings(db, Object.assign({}, patch, { mode: 'lock' }));
+      /* A table the provider publishes is authoritative - it carries point
+         deductions and tie-breaks results alone cannot reproduce. Three rules
+         decide who owns a league after this pass:
+           1. a repaired league stays repaired until the provider publishes a
+              table that no longer contradicts a single result;
+           2. a repair decided from several provable objections, or from a full
+              recount, wins over a publication that keeps them all;
+           3. a fresh table that contradicts the results we hold loses to a
+              recount, because our results are the newer fact. */
+      const stored = (readDataset().leagues) || [];
+      const locked = new Map(stored
+        .filter(l => l.derivedFrom === 'repair')
+        .map(l => [Number(l.id), l]));
+      const stale = new Map((patch.tables || [])
+        .filter(t => !locked.has(Number(t.l)) && fallback.tableProvablyStale(db, Number(t.l)))
+        .map(t => [Number(t.l), t]));
+      const owned = new Set((patch.tables || []).map(t => Number(t.l))
+        .filter(id => !locked.has(Number(id)) && !stale.has(Number(id))));
+
+      /* 2. a repair entry wins over its own pass's publication when it rests
+         on several objections. */
+      const strong = r => (r.offBy || 0) > 1 || (r.behind || 0) > 1 || r.reason === 'recount' || r.reason === 'missing';
+      repaired.forEach(r => { if (strong(r)) owned.delete(Number(r.l)); });
+
+      /* 3. a provably stale publication becomes a repair: it is recounted from
+         the results and locked. */
+      stale.forEach((t, id) => {
+        if (locked.has(id)) return;
+        const derived = derivedTable(db, id);
+        if (!derived || !derived.length) return;
+        const name = ((db.leagues || []).find(l => Number(l.id) === id) || {}).short || String(id);
+        repaired.push({ l: id, name, rows: derived, derived: true, repaired: true, reason: 'stale publication' });
+        owned.delete(id);
+      });
+
+      /* 1. the lock wins over the provider: the repaired table is kept in
+         memory and the publication is dropped, so an unchanged pass neither
+         republishes it nor loses the lock. */
+      locked.forEach((lg, id) => {
+        const live = (db.leagues || []).find(l => Number(l.id) === id);
+        if (live) { live.table = lg.table; live.derived = true; live.computed = true; live.derivedFrom = 'repair'; }
+      });
+      patch.tables = (patch.tables || []).filter(t => !locked.has(Number(t.l)));
+      patch.applied = res.applied.filter(a => a.kind !== 'standings' || !locked.has(Number(a.l)));
+
+      /* A repair entry for a locked league is not republished: the dataset
+         already carries it. */
+      const repEntries = repaired.filter(r => !owned.has(Number(r.l)) && !locked.has(Number(r.l)));
+      const keeping = repaired.filter(r => owned.has(Number(r.l)));
+      const rep = repEntries.length
+        ? applyPatch(db, { tables: repEntries.map(r => ({ l: r.l, rows: r.rows, derived: r.derived !== false, repaired: true })) })
         : { applied: [], problems: [] };
-      const applied = res.applied.concat(rep.applied);
+      result.standingsFromProvider = [...owned];
+      if (keeping.length) result.standingsRepairedInstead = keeping.map(r => r.l);
+
+      const applied = (patch.applied || res.applied).concat(rep.applied);
       result.repairedStandings = repaired.map(r => ({ l: r.l, name: r.name, rows: r.rows.length }));
       if (applied.length || sanitised.length) {
         const written = persist(db, patch, applied, res.problems.concat(rep.problems));
