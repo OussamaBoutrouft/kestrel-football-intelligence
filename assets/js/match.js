@@ -221,6 +221,55 @@
     }).join('');
   }
 
+  function formationLines(formation) {
+    var parts = String(formation || '').split('-').map(function (x) { return parseInt(x, 10); }).filter(function (n) { return isFinite(n) && n > 0; });
+    var total = parts.reduce(function (a, b) { return a + b; }, 0);
+    if (!parts.length || total !== 10) return [4, 4, 2];
+    return parts;
+  }
+  function pitchLabel(name) {
+    var s = String(name || '').trim();
+    if (s.length <= 13) return s;
+    var parts = s.split(/\s+/);
+    return parts[parts.length - 1];
+  }
+  function pitchPlayer(p, x, y) {
+    var label = pitchLabel(p.name);
+    var photo = playerPhoto(p).replace('loading="lazy"', 'loading="eager"');
+    var body = '<span class="ms-pitch-photo">' + photo +
+      (p.number ? '<b class="ms-pitch-num">' + esc(p.number) + '</b>' : '') +
+      (p.captain ? '<b class="ms-pitch-cap">C</b>' : '') + '</span>' +
+      '<span class="ms-pitch-name" title="' + esc(p.name) + '">' + esc(label) + '</span>' +
+      (p.rating != null && p.rating !== '' ? '<span class="ms-pitch-rate">' + rating(p.rating) + '</span>' : '');
+    var style = 'left:' + x.toFixed(1) + '%;top:' + y.toFixed(1) + '%';
+    if (KD.playerById[p.id]) return '<a class="ms-pitch-player" href="#/player/' + p.id + '" style="' + style + '">' + body + '</a>';
+    return '<div class="ms-pitch-player" style="' + style + '">' + body + '</div>';
+  }
+  function pitch(m, side, t) {
+    var xs = t.starters || [];
+    if (!xs.length) return '';
+    var lines = formationLines(t.formation);
+    var out = pitchPlayer(xs[0], 50, 89);
+    var idx = 1;
+    for (var li = 0; li < lines.length; li++) {
+      var n = lines[li];
+      var y = lines.length === 1 ? 45 : 70 - (li * 55) / (lines.length - 1);
+      for (var i = 0; i < n && idx < xs.length; i++, idx++) {
+        var x = n === 1 ? 50 : 12 + (i * 76) / (n - 1);
+        out += pitchPlayer(xs[idx], x, y);
+      }
+    }
+    while (idx < xs.length) {
+      out += pitchPlayer(xs[idx], 12 + ((idx % 5) * 19), 30);
+      idx++;
+    }
+    return '<div class="ms-pitch-card"><div class="ms-pitch-head"><span>Formation map</span><b>' + (t.formation ? esc(t.formation) : 'XI') + '</b></div>' +
+      '<div class="ms-pitch" aria-label="' + esc(side === 'home' ? teamName(m, 'h') : teamName(m, 'a')) + ' starting formation">' +
+      '<span class="ms-pitch-box top"></span><span class="ms-pitch-box bottom"></span>' +
+      '<span class="ms-pitch-goal top"></span><span class="ms-pitch-goal bottom"></span>' +
+      '<span class="ms-pitch-spot"></span>' + out + '</div>' +
+      '<div class="ms-pitch-legend"><span>Starting XI</span><span>Tap a player for profile</span></div></div>';
+  }
   function lineupSide(m, d, side) {
     var t = d.lineup && d.lineup[side];
     var teamSide = side === 'home' ? 'h' : 'a';
@@ -233,7 +282,8 @@
     }).join('');
     return '<div class="ms-lineup"><div class="ms-lineup-head"><span>' + crest(m, teamSide, 34) + '<b>' + esc(side === 'home' ? teamName(m, 'h') : teamName(m, 'a')) + '</b></span>' +
       '<small>' + (t.formation ? esc(t.formation) : 'XI') + (t.coach ? ' · ' + esc(t.coach.name) : '') + '</small></div>' +
-      '<div class="ms-xi-label">Starting XI</div><ol class="ms-xi">' + (rows || '<li class="dim">Not published</li>') + '</ol>' +
+      pitch(m, side, t) +
+      '<div class="ms-xi-label">Starting XI · list</div><ol class="ms-xi">' + (rows || '<li class="dim">Not published</li>') + '</ol>' +
       (subs ? '<div class="ms-xi-label">Substitutes</div><ol class="ms-subs">' + subs + '</ol>' : '') + '</div>';
   }
   function lineups(m, d) {
