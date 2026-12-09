@@ -148,6 +148,25 @@
 .ms-pitch-rate .ms-rating.hot { color: var(--brand); background: none; }
 .ms-pitch-rate .ms-rating.cold { color: #ff8585; background: none; }
 .ms-pitch-legend { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; border-top: 1px solid var(--line); background: var(--surface); font: 500 7.5px/1.2 var(--font-mono); letter-spacing: .03em; color: var(--muted); }
+/* Formation map · light theme */
+html[data-theme='light'] .ms-pitch {
+  background-color: #dcead5;
+  background-image:
+    radial-gradient(circle at 50% 50%, transparent 0 31px, rgba(15,81,50,.24) 32px, transparent 33px),
+    repeating-linear-gradient(0deg, rgba(15,81,50,.035) 0 34px, transparent 34px 68px);
+}
+html[data-theme='light'] .ms-pitch::before { border-top-color: rgba(15,81,50,.26); }
+html[data-theme='light'] .ms-pitch::after { border-color: rgba(15,81,50,.26); }
+html[data-theme='light'] .ms-pitch-box { border-color: rgba(15,81,50,.28); }
+html[data-theme='light'] .ms-pitch-goal { border-color: rgba(15,81,50,.32); background: rgba(15,81,50,.055); }
+html[data-theme='light'] .ms-pitch-spot { background: rgba(15,81,50,.55); }
+html[data-theme='light'] .ms-pitch-photo { border-color: rgba(15,81,50,.24); background: #edf4e8; box-shadow: 0 3px 9px rgba(20,26,18,.2); }
+html[data-theme='light'] .ms-pitch-num { border-color: rgba(255,255,255,.42); background: #0f5132; color: #f7fbf2; }
+html[data-theme='light'] .ms-pitch-cap { color: #f7fbf2; }
+html[data-theme='light'] .ms-pitch-name { color: #123b26; text-shadow: 0 1px 0 rgba(255,255,255,.7); }
+html[data-theme='light'] .ms-pitch-rate .ms-rating { color: #3f6654; }
+html[data-theme='light'] .ms-pitch-rate .ms-rating.hot { color: var(--brand); }
+html[data-theme='light'] .ms-pitch-rate .ms-rating.cold { color: #b23a24; }
 .ms-player-veil { position: fixed; inset: 0; z-index: 9400; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(3,6,4,.8); backdrop-filter: blur(8px); }
 .ms-pcard { position: relative; width: min(430px,100%); max-height: min(88vh,760px); overflow: auto; padding: 20px; border: 1px solid var(--line-strong); border-radius: 18px; background: var(--surface); box-shadow: 0 30px 80px rgba(0,0,0,.62); animation: msCardIn .2s ease; }
 @keyframes msCardIn { from { opacity: 0; transform: translateY(8px) scale(.985); } }
