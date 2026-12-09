@@ -1448,22 +1448,191 @@ function parseLive(j) {
     leagues, matches
   };
 }
+/* ---------- local dataset index: map public feeds back to our fixtures ---------- */
+let localIdx = { at: 0, teams: null, fixtures: null, leagues: null };
+function feedNorm(value) {
+  return String(value || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+function feedCanon(value) {
+  return feedNorm(value)
+    .replace(/\bmunich\b/g, 'munchen').replace(/\binter milan\b/g, 'inter')
+    .replace(/\bac milan\b/g, 'milan').replace(/\bpsg\b/g, 'paris saint germain')
+    .replace(/\bman city\b/g, 'manchester city').replace(/\bman utd\b/g, 'manchester united');
+}
+function loadLocalIndex() {
+  try {
+    const file = path.join(DATA_DIR, 'meta.js');
+    const st = fs.statSync(file);
+    if (localIdx.fixtures && localIdx.at === st.mtimeMs) return localIdx;
+    const txt = fs.readFileSync(file, 'utf8');
+    const db = JSON.parse(txt.slice(txt.indexOf('=') + 1).replace(/;\s*$/, ''));
+    const teams = new Map();
+    for (const t of (db.teams || [])) if (t && t.id) teams.set(feedCanon(t.name), t.id);
+    const leagues = new Map();
+    for (const l of (db.leagues || [])) if (l && l.id) leagues.set(l.id, l);
+    const fixtures = new Map();
+    for (const f of (db.fixtures || [])) {
+      if (!f || !f.h || !f.a) continue;
+      const key = f.l + '|' + Math.min(f.h, f.a) + '-' + Math.max(f.h, f.a);
+      if (!fixtures.has(key)) fixtures.set(key, []);
+      fixtures.get(key).push(f);
+    }
+    localIdx = { at: st.mtimeMs, teams, fixtures, leagues, db };
+  } catch (e) { localIdx = { at: 0, teams: new Map(), fixtures: new Map(), leagues: new Map() }; }
+  return localIdx;
+}
+function resolveFeedTeam(name, idx) {
+  const direct = idx.teams.get(feedCanon(name));
+  if (direct) return direct;
+  let best = 0, bestId = 0, second = 0;
+  let sim = null;
+  try { sim = require(path.join(ROOT, 'tools', 'fallback-espn')).similarity; } catch (e) {}
+  if (!sim) return 0;
+  for (const [key, id] of idx.teams) {
+    const score = sim(name, key);
+    if (score > best) { second = best; best = score; bestId = id; }
+    else if (score > second) second = score;
+  }
+  return best >= 0.95 && best > second ? bestId : 0;
+}
+function localFixtureFor(idx, leagueId, homeId, awayId, day) {
+  if (!leagueId || !homeId || !awayId) return null;
+  const key = leagueId + '|' + Math.min(homeId, awayId) + '-' + Math.max(homeId, awayId);
+  const list = idx.fixtures.get(key);
+  if (!list || !list.length) return null;
+  const want = Date.parse(day + 'T12:00:00Z');
+  let best = null, bestDiff = Infinity;
+  for (const f of list) {
+    const diff = Math.abs(Date.parse(String(f.d || '').slice(0, 10) + 'T12:00:00Z') - want);
+    if (diff < bestDiff) { bestDiff = diff; best = f; }
+  }
+  if (!best || bestDiff > 3 * 86400000) return null;
+  return { fixture: best, flip: best.h !== homeId };
+}
+
+/* ---------- ESPN scoreboard fallback (the public JSON feed some hosts refuse) ---------- */
+const ESPN_BASE = 'https://site.api.espn.com/apis/site/v2/sports/soccer/';
+let espnLivePending = null;
+function espnState(status) {
+  const state = status && status.type && status.type.state;
+  if (state === 'in') return 'live';
+  if (state === 'post') return 'ft';
+  return 'sched';
+}
+function espnClock(status) {
+  if (!status) return '';
+  if (status.type && status.type.state === 'post') return 'FT';
+  if (status.type && status.type.state === 'in') {
+    if (status.type.name === 'STATUS_HALFTIME' || String(status.displayClock || '') === 'HT') return 'HT';
+    return String(status.displayClock || 'LIVE');
+  }
+  return '';
+}
+async function fetchEspnScoreboard(slug, day) {
+  const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = ctl ? setTimeout(function () { ctl.abort(); }, 9000) : null;
+  try {
+    const r = await fetch(ESPN_BASE + slug + '/scoreboard?dates=' + day, {
+      headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36', 'Accept': 'application/json' },
+      signal: ctl ? ctl.signal : undefined
+    });
+    if (!r.ok) return null;
+    return await r.json();
+  } catch (e) { return null; }
+  finally { if (timer) clearTimeout(timer); }
+}
+async function getEspnLive(date) {
+  if (espnLivePending) return espnLivePending;
+  espnLivePending = (async function () {
+    let slugs = {};
+    try { slugs = Object.assign({}, require(path.join(ROOT, 'tools', 'fallback-espn')).SLUGS); } catch (e) {}
+    slugs[42] = 'uefa.champions';
+    const idx = loadLocalIndex();
+    const keys = Object.keys(slugs);
+    const out = [];
+    for (let i = 0; i < keys.length; i += 8) {
+      const batch = keys.slice(i, i + 8);
+      const replies = await Promise.all(batch.map(function (id) { return fetchEspnScoreboard(slugs[id], date); }));
+      replies.forEach(function (j, n) {
+        if (j) out.push({ leagueId: Number(batch[n]), slug: slugs[batch[n]], json: j });
+      });
+    }
+    const leagues = new Map(), matches = [];
+    for (const pack of out) {
+      const lg = idx.leagues.get(pack.leagueId);
+      if (!lg) continue;
+      const bucket = [];
+      for (const event of (pack.json.events || [])) {
+        const comp = event.competitions && event.competitions[0];
+        if (!comp || !comp.competitors) continue;
+        const home = comp.competitors.find(function (c) { return c.homeAway === 'home'; });
+        const away = comp.competitors.find(function (c) { return c.homeAway === 'away'; });
+        if (!home || !away) continue;
+        const state = espnState(event.status);
+        const homeId = resolveFeedTeam(home.team && (home.team.displayName || home.team.name), idx);
+        const awayId = resolveFeedTeam(away.team && (away.team.displayName || away.team.name), idx);
+        const day = String(event.date || '').slice(0, 10);
+        const local = localFixtureFor(idx, pack.leagueId, homeId, awayId, day);
+        const fixture = local && local.fixture;
+        const flip = !!(local && local.flip);
+        const hs = home.score == null ? null : Number(home.score);
+        const as = away.score == null ? null : Number(away.score);
+        const item = {
+          id: fixture ? fixture.id : Number(event.id) || 0,
+          l: pack.leagueId, ln: lg.name, cc: lg.cc || '',
+          h: { id: homeId || 0, name: (home.team && (home.team.displayName || home.team.name)) || 'Home', score: flip ? as : hs, logo: (home.team && home.team.logo) || '' },
+          a: { id: awayId || 0, name: (away.team && (away.team.displayName || away.team.name)) || 'Away', score: flip ? hs : as, logo: (away.team && away.team.logo) || '' },
+          state, minute: espnClock(event.status),
+          started: state === 'live' || state === 'ft', finished: state === 'ft',
+          scoreStr: event.status && event.status.type && event.status.type.detail || '',
+          ts: event.date || null, time: '', statusId: null, src: fixture ? 'fotmob' : 'espn',
+          fixture: !!fixture
+        };
+        bucket.push(item);
+        matches.push(item);
+      }
+      if (bucket.length) leagues.set(pack.leagueId, { id: pack.leagueId, name: lg.name, cc: lg.cc || '', logo: lg.logo || '', matches: bucket });
+    }
+    matches.sort(function (a, b) { return (a.state === 'live' ? -1 : b.state === 'live' ? 1 : String(a.ts).localeCompare(String(b.ts))); });
+    return {
+      ok: true, source: 'ESPN', date: date, updatedAt: new Date().toISOString(),
+      counts: {
+        matches: matches.length,
+        live: matches.filter(function (m) { return m.state === 'live'; }).length,
+        finished: matches.filter(function (m) { return m.state === 'ft'; }).length,
+        scheduled: matches.filter(function (m) { return m.state === 'sched'; }).length
+      },
+      leagues: Array.from(leagues.values()), matches
+    };
+  })();
+  try { return await espnLivePending; } finally { espnLivePending = null; }
+}
 async function getLive(date) {
   const hit = liveCache.get(date);
   if (hit && Date.now() - hit.at < LIVE_TTL) return hit.data;
   if (livePending.has(date)) return livePending.get(date);
   const p = (async () => {
-    const r = await fetch('https://www.fotmob.com/api/data/matches?date=' + date, {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36',
-        'Referer': 'https://www.fotmob.com/', 'Accept': 'application/json'
+    try {
+      const r = await fetch('https://www.fotmob.com/api/data/matches?date=' + date, {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36',
+          'Referer': 'https://www.fotmob.com/', 'Accept': 'application/json'
+        }
+      });
+      if (!r.ok) throw new Error('FotMob HTTP ' + r.status);
+      const data = parseLive(await r.json());
+      data.date = date;
+      liveCache.set(date, { at: Date.now(), data });
+      return data;
+    } catch (e) {
+      const fallback = await getEspnLive(date);
+      if (fallback && fallback.matches.length) {
+        liveCache.set(date, { at: Date.now(), data: fallback });
+        return fallback;
       }
-    });
-    if (!r.ok) throw new Error('FotMob HTTP ' + r.status);
-    const data = parseLive(await r.json());
-    data.date = date;
-    liveCache.set(date, { at: Date.now(), data });
-    return data;
+      throw e;
+    }
   })();
   livePending.set(date, p);
   try {
@@ -1483,6 +1652,276 @@ async function liveRoute(req, res, url) {
     sendJson(res, 200, data);
   } catch (e) {
     sendJson(res, 502, { ok: false, error: 'Live feed unavailable' });
+  }
+}
+
+/* ---------- match detail: FotMob public match page ---------- */
+const matchCache = new Map();
+function nextData(html) {
+  const marker = html.indexOf('__NEXT_DATA__');
+  if (marker < 0) return null;
+  const start = html.indexOf('>', marker) + 1;
+  const end = html.indexOf('</script>', start);
+  if (start < 1 || end < 0) return null;
+  try { return JSON.parse(html.slice(start, end)); } catch (e) { return null; }
+}
+function matchTeam(t) {
+  t = t || {};
+  return { id: Number(t.id) || 0, name: t.name || '', score: t.score == null ? null : t.score, logo: t.imageUrl || '' };
+}
+function matchPlayer(p) {
+  p = p || {};
+  return {
+    id: Number(p.id) || 0, name: p.name || '',
+    number: p.shirtNumber == null ? '' : String(p.shirtNumber),
+    pos: p.position || p.positionString || '',
+    rating: p.performance && p.performance.rating != null ? p.performance.rating : (p.rating != null ? p.rating : null),
+    captain: !!p.isCaptain
+  };
+}
+function parseMatch(pp, id) {
+  const g = pp.general || {}, hd = pp.header || {}, c = pp.content || {};
+  const mf = c.matchFacts || {}, ib = mf.infoBox || {};
+  const teams = (hd.teams || []).map(matchTeam);
+  const ev = ((mf.events && mf.events.events) || []).slice().sort(function (a, b) {
+    return (Number(a.time) || 0) - (Number(b.time) || 0);
+  }).map(function (e) {
+    const swap = e.swap && e.swap.length ? e.swap : null;
+    return {
+      minute: e.time != null ? e.time : (e.timeStr || ''),
+      extra: e.overloadTime || 0,
+      type: e.type || '', detail: e.card || e.goalDescription || e.injuryType || (e.minutesAddedStr || ''),
+      name: e.nameStr || (e.player && e.player.name) || (swap && swap[0] && swap[0].name) || '',
+      id: Number(e.playerId || (e.player && e.player.id) || (swap && swap[0] && swap[0].id)) || 0,
+      assist: e.assistStr || e.assistPlayerName || '',
+      home: !!e.isHome,
+      score: e.homeScore != null && e.awayScore != null ? e.homeScore + ' - ' + e.awayScore : '',
+      swap: swap ? swap.map(function (s) { return { id: Number(s.id) || 0, name: s.name || '' }; }) : null
+    };
+  });
+  const periods = (c.stats && c.stats.Periods) || {};
+  const allPeriod = periods.All || periods.all || {};
+  const stats = (allPeriod.stats || []).map(function (group) {
+    return {
+      title: group.title || '',
+      rows: (group.stats || []).map(function (row) {
+        const vals = Array.isArray(row.stats) ? row.stats : [];
+        return {
+          label: row.title || '', key: row.key || '', type: row.type || 'text', format: row.format || '',
+          home: vals[0] == null ? '' : vals[0], away: vals[1] == null ? '' : vals[1],
+          highlighted: row.highlighted || ''
+        };
+      }).filter(function (row) { return row.label; })
+    };
+  }).filter(function (group) { return group.rows.length; });
+  function side(name) {
+    const t = (c.lineup && c.lineup[name]) || {};
+    return {
+      formation: t.formation || '', coach: t.coach ? { id: Number(t.coach.id) || 0, name: t.coach.name || '', country: t.coach.countryName || '' } : null,
+      starters: (t.starters || []).map(matchPlayer), subs: (t.subs || []).map(matchPlayer),
+      averageAge: t.averageStarterAge || null, value: t.totalStarterMarketValue || null
+    };
+  }
+  const h2h = c.h2h || {};
+  const hist = (h2h.matches || []).slice(0, 6).map(function (x) {
+    return {
+      date: (x.time && x.time.utcTime) || '', league: (x.league && x.league.name) || '',
+      home: (x.home && x.home.name) || '', away: (x.away && x.away.name) || '',
+      score: (x.status && x.status.scoreStr) || '', finished: !!(x.status && x.status.finished)
+    };
+  });
+  const tournament = ib.Tournament || {};
+  return {
+    ok: true, source: 'FotMob', id: String(id),
+    league: {
+      id: Number(g.parentLeagueId || tournament.parentLeagueId || 0) || 0,
+      name: g.leagueName || tournament.leagueName || '', round: String(g.leagueRoundName || tournament.roundName || '')
+    },
+    home: teams[0] || { id: 0, name: '', score: null, logo: '' },
+    away: teams[1] || { id: 0, name: '', score: null, logo: '' },
+    status: {
+      state: hd.status && hd.status.finished ? 'ft' : hd.status && hd.status.started ? 'live' : 'sched',
+      minute: hd.status && hd.status.liveTime ? (hd.status.liveTime.short || hd.status.liveTime.long || '') : '',
+      scoreStr: (hd.status && hd.status.scoreStr) || '', finished: !!(hd.status && hd.status.finished),
+      started: !!(hd.status && hd.status.started), reason: (hd.status && hd.status.reason && hd.status.reason.short) || '',
+      utcTime: (hd.status && hd.status.utcTime) || g.matchTimeUTCDate || null
+    },
+    info: {
+      date: g.matchTimeUTCDate || null,
+      stadium: (ib.Stadium && ib.Stadium.name) || '', city: (ib.Stadium && ib.Stadium.city) || '',
+      country: (ib.Stadium && ib.Stadium.country) || '', capacity: (ib.Stadium && ib.Stadium.capacity) || null,
+      referee: (ib.Referee && ib.Referee.text) || '',
+      attendance: typeof ib.Attendance === 'number' ? ib.Attendance : (ib.Attendance && ib.Attendance.attendance) || null,
+      round: String(g.leagueRoundName || tournament.roundName || '')
+    },
+    events: ev, stats: stats,
+    lineup: { home: side('homeTeam'), away: side('awayTeam') },
+    h2h: { summary: h2h.summary || [], matches: hist },
+    hasDetail: !!(stats.length || ev.length || (c.lineup && c.lineup.homeTeam && c.lineup.homeTeam.starters && c.lineup.homeTeam.starters.length))
+  };
+}
+async function getMatchDetail(id) {
+  const hit = matchCache.get(id);
+  if (hit && Date.now() - hit.at < (hit.data.status && hit.data.status.finished ? 10 * 60e3 : 20e3)) return hit.data;
+  let lastError = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const r = await fetch('https://www.fotmob.com/match/' + id, {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36',
+          'Accept': 'text/html,application/xhtml+xml', 'Accept-Language': 'en-GB,en;q=0.9', 'Referer': 'https://www.fotmob.com/'
+        }
+      });
+      if (!r.ok) throw new Error('FotMob HTTP ' + r.status);
+      const data = nextData(await r.text());
+      if (!data || !data.props || !data.props.pageProps || !data.props.pageProps.general) throw new Error('Match payload unavailable');
+      const parsed = parseMatch(data.props.pageProps, id);
+      matchCache.set(id, { at: Date.now(), data: parsed });
+      return parsed;
+    } catch (e) {
+      lastError = e;
+      if (attempt === 0) await new Promise(function (resolve) { setTimeout(resolve, 600); });
+    }
+  }
+  if (hit) return Object.assign({}, hit.data, { stale: true });
+  throw lastError || new Error('Match unavailable');
+}
+/* ---------- ESPN match detail fallback (public summary JSON) ---------- */
+function espnSlugFor(leagueId) {
+  try {
+    const map = Object.assign({}, require(path.join(ROOT, 'tools', 'fallback-espn')).SLUGS);
+    map[42] = 'uefa.champions';
+    return map[Number(leagueId)] || '';
+  } catch (e) { return Number(leagueId) === 42 ? 'uefa.champions' : ''; }
+}
+function espnEventType(e) {
+  const t = String((e.type && e.type.type) || '').toLowerCase();
+  if (t === 'goal' || t === 'own-goal' || t === 'penalty') return 'Goal';
+  if (/yellow/.test(t)) return 'Card';
+  if (/red/.test(t)) return 'Card';
+  if (/substitution/.test(t)) return 'Substitution';
+  return '';
+}
+function parseEspnMatch(j, id, leagueId) {
+  const comp = (j.header && j.header.competitions && j.header.competitions[0]) || {};
+  const status = comp.status || {};
+  const state = status.type && status.type.state === 'in' ? 'live' : status.type && status.type.state === 'post' ? 'ft' : 'sched';
+  const hc = (comp.competitors || []).find(function (c) { return c.homeAway === 'home'; }) || {};
+  const ac = (comp.competitors || []).find(function (c) { return c.homeAway === 'away'; }) || {};
+  const homeId = hc.team && hc.team.id, awayId = ac.team && ac.team.id;
+  const homeLogo = (hc.team && (hc.team.logo || (hc.team.logos && hc.team.logos[0] && hc.team.logos[0].href))) || '';
+  const awayLogo = (ac.team && (ac.team.logo || (ac.team.logos && ac.team.logos[0] && ac.team.logos[0].href))) || '';
+  const home = { id: Number(homeId) || 0, name: (hc.team && hc.team.displayName) || '', score: hc.score == null ? null : Number(hc.score), logo: homeLogo };
+  const away = { id: Number(awayId) || 0, name: (ac.team && ac.team.displayName) || '', score: ac.score == null ? null : Number(ac.score), logo: awayLogo };
+
+  const events = [];
+  let gh = 0, ga = 0;
+  (j.keyEvents || []).forEach(function (e) {
+    const type = espnEventType(e);
+    if (!type) return;
+    const isHome = !!(e.team && homeId && String(e.team.id) === String(homeId));
+    const isAway = !!(e.team && awayId && String(e.team.id) === String(awayId));
+    if (!isHome && !isAway) return;
+    const participants = (e.participants || []).map(function (p) { return p && p.athlete ? p.athlete : null; }).filter(Boolean);
+    let swap = null;
+    if (type === 'Substitution' && participants.length >= 2) {
+      swap = participants.slice(0, 2).map(function (p) { return { id: Number(p.id) || 0, name: p.displayName || '' }; });
+    }
+    if (type === 'Goal' && e.scoringPlay) { if (isHome) gh++; else ga++; }
+    const raw = String((e.clock && e.clock.displayValue) || '');
+    const minute = raw.replace(/'+$/, '').replace(/^0+([0-9])/, '$1');
+    events.push({
+      minute: minute, extra: 0, type: type,
+      detail: type === 'Card' ? (/red/i.test(String((e.type && e.type.text) || '')) ? 'Red' : 'Yellow') : (type === 'Substitution' ? 'Substitution' : ''),
+      name: (swap && swap[0] && swap[0].name) || (participants[0] && participants[0].displayName) || '',
+      id: Number((participants[0] && participants[0].id) || 0),
+      assist: '', home: isHome,
+      score: type === 'Goal' ? gh + ' - ' + ga : '',
+      swap: swap
+    });
+  });
+
+  const teams = (j.boxscore && j.boxscore.teams) || [];
+  const statMaps = teams.map(function (t) {
+    const m = new Map();
+    (t.statistics || []).forEach(function (s) { if (s && s.name) m.set(s.name, s); });
+    return m;
+  });
+  const order = [];
+  if (statMaps[0]) statMaps[0].forEach(function (v, k) { order.push(k); });
+  if (statMaps[1]) statMaps[1].forEach(function (v, k) { if (order.indexOf(k) < 0) order.push(k); });
+  const rows = order.map(function (k) {
+    const hs = statMaps[0] && statMaps[0].get(k), as = statMaps[1] && statMaps[1].get(k);
+    const label = (hs && (hs.label || hs.displayName)) || (as && (as.label || as.displayName)) || k;
+    return { label: label, key: k, type: 'text', format: '', home: hs ? hs.displayValue : '', away: as ? as.displayValue : '', highlighted: '' };
+  }).filter(function (r) { return r.home !== '' || r.away !== ''; });
+  const stats = rows.length ? [{ title: 'Match statistics', rows: rows }] : [];
+
+  function side(kind) {
+    const r = (j.rosters || []).find(function (x) { return x.homeAway === kind; }) || {};
+    return {
+      formation: r.formation || '', coach: null,
+      starters: (r.roster || []).filter(function (p) { return p.starter; }).map(function (p) {
+        const a = p.athlete || {};
+        return { id: Number(a.id) || 0, name: a.displayName || a.fullName || '', number: p.jersey == null ? '' : String(p.jersey), pos: (p.position && p.position.abbreviation) || '', rating: null, captain: !!p.captain };
+      }),
+      subs: (r.roster || []).filter(function (p) { return !p.starter; }).map(function (p) {
+        const a = p.athlete || {};
+        return { id: Number(a.id) || 0, name: a.displayName || a.fullName || '', number: p.jersey == null ? '' : String(p.jersey), pos: (p.position && p.position.abbreviation) || '', rating: null, captain: false };
+      })
+    };
+  }
+  const venue = (j.gameInfo && j.gameInfo.venue) || {};
+  const officials = (j.gameInfo && j.gameInfo.officials) || [];
+  const referee = officials.filter(function (o) { return /referee/i.test(o.type || o.role || ''); })[0];
+  return {
+    ok: true, source: 'ESPN', id: String(id),
+    league: { id: Number(leagueId) || 0, name: (j.header && j.header.season && j.header.season.name) || '', round: '' },
+    home: home, away: away,
+    status: {
+      state: state,
+      minute: state === 'live' ? (status.type && status.type.name === 'STATUS_HALFTIME' ? 'HT' : String(status.displayClock || 'LIVE')) : '',
+      scoreStr: (status.type && status.type.detail) || '', finished: state === 'ft', started: state !== 'sched',
+      reason: '', utcTime: comp.date || null
+    },
+    info: {
+      date: comp.date || null, stadium: venue.fullName || '', city: (venue.address && venue.address.city) || '',
+      country: (venue.address && venue.address.country) || '', capacity: null,
+      referee: (referee && (referee.displayName || referee.fullName)) || '',
+      attendance: (j.gameInfo && j.gameInfo.attendance) || null, round: ''
+    },
+    events: events, stats: stats,
+    lineup: { home: side('home'), away: side('away') },
+    h2h: { summary: [], matches: [] },
+    hasDetail: !!(stats.length || events.length || (j.rosters || []).length)
+  };
+}
+async function getEspnMatchDetail(id, leagueId) {
+  const key = 'espn:' + id;
+  const hit = matchCache.get(key);
+  if (hit && Date.now() - hit.at < (hit.data.status && hit.data.status.finished ? 10 * 60e3 : 20e3)) return hit.data;
+  const slug = espnSlugFor(leagueId);
+  if (!slug) throw new Error('No ESPN league mapping');
+  const r = await fetch('https://site.api.espn.com/apis/site/v2/sports/soccer/' + slug + '/summary?event=' + id, {
+    headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36', 'Accept': 'application/json' }
+  });
+  if (!r.ok) throw new Error('ESPN HTTP ' + r.status);
+  const j = await r.json();
+  if (!j || !j.header) throw new Error('ESPN summary unavailable');
+  const parsed = parseEspnMatch(j, id, leagueId);
+  matchCache.set(key, { at: Date.now(), data: parsed });
+  return parsed;
+}
+async function matchRoute(req, res, url) {
+  const id = String(url.searchParams.get('id') || '').replace(/[^0-9]/g, '');
+  if (!/^[0-9]{1,12}$/.test(id)) return sendJson(res, 400, { ok: false, error: 'Invalid match id' });
+  const src = String(url.searchParams.get('src') || '').toLowerCase();
+  const league = String(url.searchParams.get('league') || '').replace(/[^0-9]/g, '');
+  try {
+    const data = src === 'espn' ? await getEspnMatchDetail(id, league) : await getMatchDetail(id);
+    sendJson(res, 200, data);
+  } catch (e) {
+    sendJson(res, 502, { ok: false, error: 'Match detail unavailable' });
   }
 }
 
@@ -1663,6 +2102,7 @@ if (url.pathname === '/api/health') return sendJson(res, 200, { ok: true, app: '
     return sendJson(res, 200, { ok: true, started, status: syncStatus() });
   }
   if (url.pathname === '/api/live') return liveRoute(req, res, url);
+  if (url.pathname === '/api/match') return matchRoute(req, res, url);
   if (url.pathname === '/api/sync/status') return sendJson(res, 200, Object.assign({ ok: true }, syncStatus()));
   /* Trigger a synchronisation pass. Throttled, never destructive: the engine
      only ever corrects results from the public provider and refuses any

@@ -82,27 +82,7 @@
   }
 
   function modal(m) {
-    var lg = league(m), p = predict(m), info = pick(m);
-    var h = teamFull(m, 'h'), a = teamFull(m, 'a');
-    var state = m.state === 'live' ? 'Live · ' + (m.minute || '') : m.state === 'ft' ? 'Full time' : 'Upcoming';
-    var table = lg ? KD.table(m.l) : [];
-    var hr = table.find(function (r) { return r.id === m.h.id; });
-    var ar = table.find(function (r) { return r.id === m.a.id; });
-    var impact = '';
-    if (m.state === 'ft' && hr && ar) {
-      var hp = m.h.score > m.a.score ? 3 : m.h.score === m.a.score ? 1 : 0;
-      var ap = m.a.score > m.h.score ? 3 : m.h.score === m.a.score ? 1 : 0;
-      impact = '<div class="post-impact"><div><span>' + U.esc(h) + '</span><b>' + hr.pts + ' → ' + (hr.pts + hp) + '</b></div><div><span>' + U.esc(a) + '</span><b>' + ar.pts + ' → ' + (ar.pts + ap) + '</b></div><small>Projected table impact. Standings refresh on the next data sync.</small></div>';
-    }
-    var probs = p ? '<div class="modal-probs"><div><span>Home</span><b>' + Math.round(p.p1 * 100) + '%</b></div><div><span>Draw</span><b>' + Math.round(p.px * 100) + '%</b></div><div><span>Away</span><b>' + Math.round(p.p2 * 100) + '%</b></div></div>' : '';
-    U.modal('<div class="modal-head"><div><div class="eyebrow">' + U.esc(lg ? lg.name : m.ln) + ' · ' + state + '</div>' +
-      '<h2 style="font-size:28px;letter-spacing:-.05em;margin-top:6px">' + U.esc(h) + ' <span style="color:var(--brand)">' + (m.h.score == null ? '–' : m.h.score) + ' – ' + (m.a.score == null ? '–' : m.a.score) + '</span> ' + U.esc(a) + '</h2></div>' +
-      '<button class="icon-btn" data-close aria-label="Close">✕</button></div>' +
-      '<div class="post-modal-grid"><div><div class="eyebrow">Kestrel model</div>' + (probs || '<p class="sub" style="margin-top:10px">This fixture sits outside the modelled club set.</p>') +
-      (info ? '<p class="sub" style="margin-top:16px">The model favoured <b style="color:var(--text)">' + U.esc(info.best === 'home' ? h : info.best === 'away' ? a : 'a draw') + '</b>. ' + (m.state === 'ft' ? (info.hit ? 'The result validated the read.' : 'The result went against the read.') : 'Live probabilities will settle as the match progresses.') + '</p>' : '') +
-      '</div><div><div class="eyebrow">Match state</div><div class="post-state-list"><div><span>Status</span><b>' + state + '</b></div><div><span>Competition</span><b>' + U.esc(lg ? lg.name : m.ln) + '</b></div><div><span>Kick-off</span><b>' + (m.ts ? new Date(m.ts).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—') + '</b></div></div>' + impact + '</div></div>' +
-      '<div class="modal-actions"><a class="btn btn-brand" href="#/predictions?league=' + (lg ? lg.id : '') + '">Open prediction lab</a><button class="btn" data-close>Close</button></div>');
-    U.$$('#modal-root [data-close]').forEach(function (b) { b.addEventListener('click', U.closeModal); });
+    if (global.KMatch && global.KMatch.open) return global.KMatch.open(m);
   }
 
   KV.live = function () {
@@ -129,7 +109,7 @@
           var updated = U.$('#liveUpdated', root);
           if (updated) updated.textContent = LV.lastAt ? 'Updated ' + LV.ago() : (LV.error ? 'Reconnecting…' : 'Connecting…');
           var src = U.$('#liveSource', root);
-          if (src) src.textContent = LV.error ? 'Feed unavailable · retrying' : 'FotMob public feed · 20s refresh';
+          if (src) src.textContent = LV.error ? 'Feed unavailable · retrying' : ((LV.data && LV.data.source) || 'FotMob') + ' live feed · 20s refresh';
           var stats = U.$('#liveStats', root);
           if (stats) {
             var live = LV.live(), ft = LV.finished(), sched = LV.scheduled();

@@ -30,7 +30,9 @@ const LEAGUE_IDS = [
   // Americas, Africa, Asia
   [130, 'USA'], [112, 'Argentina'], [230, 'Mexico'], [268, 'Brazil'], [536, 'Saudi Arabia'],
   [530, 'Morocco'], [519, 'Egypt'], [544, 'Tunisia'], [516, 'Algeria'], [537, 'South Africa'],
-  [535, 'Qatar'], [223, 'Japan']
+  [535, 'Qatar'], [223, 'Japan'],
+  // Continental club competition with a full league phase
+  [42, 'Europe']
 ];
 
 const LEAGUE_LABELS = {
@@ -79,6 +81,24 @@ async function getJSON(url, cacheKey, tries = 3, extraHeaders) {
       await sleep(400 * (i + 1));
     }
   }
+}
+
+/* Some continental clubs are absent from the team JSON endpoint although
+   their public team page is complete. Read that page so a league-phase table
+   can never reference a club the index does not know. */
+async function getTeamPage(id) {
+  try {
+    const r = await fetch('https://www.fotmob.com/teams/' + id + '/overview', { headers: UA });
+    if (!r.ok) return null;
+    const html = await r.text();
+    const m = html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
+    if (!m) return null;
+    const page = JSON.parse(m[1]);
+    const pack = page && page.props && page.props.pageProps && page.props.pageProps.fallback;
+    const entry = pack && pack['team-' + id];
+    if (!entry || !entry.details) return null;
+    return { details: entry.details, squad: null };
+  } catch (e) { return null; }
 }
 
 async function pool(items, limit, fn) {
@@ -268,7 +288,7 @@ const slotOf = p => POS_SLOT[p] || (p === 'GK' ? 'GK' : 'CM');
   console.log('   leagues: ' + leagues.length + ', fixtures: ' + fixtures.length + ', teams: ' + teamIds.size);
   /* A scheduled refresh must never replace a complete dataset with a partial
      one when the feed is unreachable: refuse to publish a regression. */
-  const MIN_LEAGUES = 33;
+  const MIN_LEAGUES = 34;
   if (leagues.length < MIN_LEAGUES) {
     console.error('   ! feed returned ' + leagues.length + '/' + LEAGUE_IDS.length + ' competitions (reached ' + reached + ') - dataset left untouched');
     process.exit(2);
@@ -282,7 +302,8 @@ const slotOf = p => POS_SLOT[p] || (p === 'GK' ? 'GK' : 'CM');
   const players = [];
   const seenPlayer = new Set();
   for (let i = 0; i < tids.length; i++) {
-    const j = teamPayloads[i];
+    let j = teamPayloads[i];
+    if (!j || !j.details) j = await getTeamPage(tids[i]);
     if (!j || !j.details) continue;
     const d = j.details;
     const leagueId = leagueByTeam.get(tids[i]) || d.primaryLeagueId;

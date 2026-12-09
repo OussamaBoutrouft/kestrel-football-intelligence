@@ -2,7 +2,7 @@
 
 A local-first scouting workspace for the 2026/27 season. Kestrel turns thousands of professional players into one decision surface: percentile scouting, model valuation, squad fit, match probabilities, live scores and one-page dossiers.
 
-**15,978 players · 33 competitions · 591 clubs · 8,601 fixtures**
+**15,978 players · 34 competitions · 596 clubs · 8,790 fixtures**
 
 ## Run it
 
@@ -34,11 +34,11 @@ The Blueprint defaults to Render's free plan, which sleeps after inactivity; use
 ## What you can do
 
 - **Players** — filter the full index by competition, position, age, foot, minutes and score; open a profile with radar, percentile shape, market vs model value and similar players.
-- **Live centre** — every tracked match in play, later today, results and a post-match layer; scores, clock and match state update automatically every 20 seconds. Played matches remain visible as **FT** with the final score.
+- **Live centre** — every tracked match in play, later today, results and a post-match layer; scores, clock and match state update automatically every 20 seconds. Played matches remain visible as **FT** with the final score. Click any match for a full **match centre**: timeline, statistics, line-ups, head-to-head, standings and each club's last and next fixtures.
 - **Intelligence Lab** — scouting quadrant scatter, age curve, league benchmark, archetype heatmap, forward match probabilities and a value-surplus board, all filterable.
 - **AI Scout** — a deterministic, explainable brief parser. Describe a profile; it returns a ranked shortlist with fit, player type, reasons and a copy-ready scouting memo. No external LLM.
 - **Predictions** — Poisson match model for every upcoming fixture, with win/draw/loss probabilities and scorelines.
-- **Competitions** — league tables, xG context, team pages and squads across 33 competitions, including **Botola Pro (Morocco)**, **Egyptian Premier League**, **Tunisian Ligue 1**, **Algerian Ligue 1**, **Betway Premiership (South Africa)** and the **Libyan Premier League** (curated, limited coverage).
+- **Competitions** — league tables, xG context, team pages and squads across 34 competitions, including the **UEFA Champions League** (real club crests, league-phase table and live scores), **Botola Pro (Morocco)**, **Egyptian Premier League**, **Tunisian Ligue 1**, **Algerian Ligue 1**, **Betway Premiership (South Africa)** and the **Libyan Premier League** (curated, limited coverage).
 - **Workbench** — shortlists, saved dossiers, an XI builder, side-by-side comparison and the Scout Copilot.
 - **Reports** — print-ready scouting dossiers with model read, strengths, risks and notes. Use **Print / PDF** to export.
 - **Plans** — Pro €19/month, Pro annual €180/year or Club €49/month. With Paddle configured, analysis stays private until a paid membership is active; without payment credentials the free-test fallback applies. A **Federation** tier is quoted per organisation from €249/month; it does not change the Pro or Club prices.

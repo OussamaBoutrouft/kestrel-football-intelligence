@@ -1,4 +1,4 @@
-# Kestrel — Synchronisation des 33 compétitions
+# Kestrel — Synchronisation des 34 compétitions
 
 Le jeu de données livré avec l'application est un fichier statique.
 Tout ce qui suit existe pour qu'il reste juste **sans intervention manuelle**.
@@ -20,7 +20,7 @@ exponentielles).
 
 ## 2. Couverture réelle
 
-* **24 compétitions** disposent de deux sources indépendantes.
+* **25 compétitions** disposent de deux sources indépendantes (dont la UEFA Champions League).
 * **8 compétitions** ne sont publiées que par la source principale : Ekstraklasa (POL),
   HNL (CRO), Virsliga (LVA), Botola Pro (MAR), Egyptian Premier League (EGY),
   Tunisian Ligue 1 (TUN), Algerian Ligue 1 (ALG), Qatar Stars League (QAT).
@@ -62,7 +62,7 @@ Chaque passage :
   correspond, **sans ambiguïté** (une seule contrepartie possible). Sinon il est
    laissé de côté et signalé : Dundee ≠ Dundee United, Paris FC ≠ Paris SG.
 * Écriture atomique (`.tmp` + `rename`) et contrôle de régression : refus si le
-  nombre de compétitions passe sous 33 ou si le nombre de matchs chute de plus
+  nombre de compétitions passe sous 34 ou si le nombre de matchs chute de plus
   de 2 %.
 
 ## 5. Supervision

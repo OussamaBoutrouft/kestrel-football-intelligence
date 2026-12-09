@@ -36,7 +36,7 @@ const STATE = path.join(HISTORY, 'state.json');
 const REPORT = path.join(HISTORY, 'report.json');
 const JOURNAL_MAX = 600;
 
-const MIN_LEAGUES = 37;
+const MIN_LEAGUES = 34;
 
 /* ---------- dataset io ---------- */
 function readDataset() {
@@ -398,6 +398,13 @@ function applyPatch(db, patch) {
     const next = entry.rows.map(r => ({
       t: r.t, pl: r.pl, w: r.w, d: r.d, l: r.l, gf: r.gf, ga: r.ga, pts: r.pts, form: r.form || ''
     }));
+    /* The table is also the authoritative membership list. Some providers
+       publish a full league phase while our fixture window is still partial,
+       so union the table into the club list instead of shrinking it. */
+    const beforeTeams = (lg.teams || []).length;
+    const memberIds = new Set((lg.teams || []).map(Number));
+    next.forEach(r => memberIds.add(Number(r.t)));
+    lg.teams = Array.from(memberIds);
     /* Only count a standing as applied when it really moved: the table comes
        back with the fixtures, so most passes bring an identical one. */
     const same = (lg.table || []).length === next.length && next.every((r, i) => {
@@ -412,7 +419,7 @@ function applyPatch(db, patch) {
     /* The caller may have already installed these rows, typically when the
        payload was applied to the in-memory set: whatever it holds now is what
        is written, and the two orders never fight each other. */
-    const changed = !same || flagMoved;
+    const changed = !same || flagMoved || lg.teams.length > beforeTeams;
     if (!same) {
       lg.table = next;
       if (entry.xg) lg.xg = entry.xg;
