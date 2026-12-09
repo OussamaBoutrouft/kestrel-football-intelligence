@@ -70,9 +70,9 @@
     var src = p.id ? 'https://images.fotmob.com/image_resources/playerimages/' + p.id + '.png' : U.avatar(p.name || 'Player', p.id || 0);
     return '<img class="ms-player-photo" src="' + esc(src) + '" alt="" loading="lazy" onerror="this.onerror=null;this.src=\'' + U.avatar(p.name || 'Player', p.id || 0) + '\'">';
   }
-  function playerLink(p) {
+  function playerLink(p, side, role) {
     var body = playerPhoto(p) + '<span class="ms-player-name">' + esc(p.name) + '</span>';
-    return KD.playerById[p.id] ? '<a class="ms-player" href="#/player/' + p.id + '">' + body + '</a>' : '<span class="ms-player">' + body + '</span>';
+    return '<button type="button" class="ms-player ms-player-btn" data-ms-player="' + esc(p.id) + '" data-ms-side="' + esc(side) + '" data-ms-role="' + esc(role) + '">' + body + '</button>';
   }
   function rating(r) {
     if (r == null || r === '') return '';
@@ -233,7 +233,7 @@
     var parts = s.split(/\s+/);
     return parts[parts.length - 1];
   }
-  function pitchPlayer(p, x, y) {
+  function pitchPlayer(p, x, y, side, role) {
     var label = pitchLabel(p.name);
     var photo = playerPhoto(p).replace('loading="lazy"', 'loading="eager"');
     var body = '<span class="ms-pitch-photo">' + photo +
@@ -242,25 +242,24 @@
       '<span class="ms-pitch-name" title="' + esc(p.name) + '">' + esc(label) + '</span>' +
       (p.rating != null && p.rating !== '' ? '<span class="ms-pitch-rate">' + rating(p.rating) + '</span>' : '');
     var style = 'left:' + x.toFixed(1) + '%;top:' + y.toFixed(1) + '%';
-    if (KD.playerById[p.id]) return '<a class="ms-pitch-player" href="#/player/' + p.id + '" style="' + style + '">' + body + '</a>';
-    return '<div class="ms-pitch-player" style="' + style + '">' + body + '</div>';
+    return '<button type="button" class="ms-pitch-player" data-ms-player="' + esc(p.id) + '" data-ms-side="' + esc(side) + '" data-ms-role="' + esc(role) + '" style="' + style + '">' + body + '</button>';
   }
   function pitch(m, side, t) {
     var xs = t.starters || [];
     if (!xs.length) return '';
     var lines = formationLines(t.formation);
-    var out = pitchPlayer(xs[0], 50, 89);
+    var out = pitchPlayer(xs[0], 50, 89, side, 'starter');
     var idx = 1;
     for (var li = 0; li < lines.length; li++) {
       var n = lines[li];
       var y = lines.length === 1 ? 45 : 70 - (li * 55) / (lines.length - 1);
       for (var i = 0; i < n && idx < xs.length; i++, idx++) {
         var x = n === 1 ? 50 : 12 + (i * 76) / (n - 1);
-        out += pitchPlayer(xs[idx], x, y);
+        out += pitchPlayer(xs[idx], x, y, side, 'starter');
       }
     }
     while (idx < xs.length) {
-      out += pitchPlayer(xs[idx], 12 + ((idx % 5) * 19), 30);
+      out += pitchPlayer(xs[idx], 12 + ((idx % 5) * 19), 30, side, 'starter');
       idx++;
     }
     return '<div class="ms-pitch-card"><div class="ms-pitch-head"><span>Formation map</span><b>' + (t.formation ? esc(t.formation) : 'XI') + '</b></div>' +
@@ -275,10 +274,10 @@
     var teamSide = side === 'home' ? 'h' : 'a';
     if (!t) return emptyBlock('Line-up unavailable', 'The starting eleven has not been published yet.');
     var rows = (t.starters || []).map(function (p) {
-      return '<li><span class="ms-shirt">' + esc(p.number || '') + '</span>' + playerLink(p) + (p.captain ? '<span class="ms-cap">C</span>' : '') + rating(p.rating) + '</li>';
+      return '<li><span class="ms-shirt">' + esc(p.number || '') + '</span>' + playerLink(p, side, 'starter') + (p.captain ? '<span class="ms-cap">C</span>' : '') + rating(p.rating) + '</li>';
     }).join('');
     var subs = (t.subs || []).map(function (p) {
-      return '<li><span class="ms-shirt">' + esc(p.number || '') + '</span>' + playerLink(p) + rating(p.rating) + '</li>';
+      return '<li><span class="ms-shirt">' + esc(p.number || '') + '</span>' + playerLink(p, side, 'sub') + rating(p.rating) + '</li>';
     }).join('');
     return '<div class="ms-lineup"><div class="ms-lineup-head"><span>' + crest(m, teamSide, 34) + '<b>' + esc(side === 'home' ? teamName(m, 'h') : teamName(m, 'a')) + '</b></span>' +
       '<small>' + (t.formation ? esc(t.formation) : 'XI') + (t.coach ? ' · ' + esc(t.coach.name) : '') + '</small></div>' +
@@ -306,6 +305,89 @@
     out.push('</div></div>');
     return out.join('');
   }
+
+  function pcardStat(label, value) {
+    return '<div class="ms-pcard-stat"><b>' + esc(value == null || value === '' ? '—' : value) + '</b><span>' + esc(label) + '</span></div>';
+  }
+  function pcardNum(v, suffix) {
+    var n = num(v);
+    if (n == null) return '—';
+    return (Math.round(n * 10) / 10).toFixed(1) + (suffix || '');
+  }
+  KM.player = function (p, ctx) {
+    if (!p) return;
+    var old = document.getElementById('msPlayerVeil');
+    if (old) old.parentNode.removeChild(old);
+    var local = KD.playerById[p.id];
+    var side = ctx && ctx.side === 'away' ? 'a' : 'h';
+    var team = teamName(ctx.match, side), opp = teamName(ctx.match, side === 'a' ? 'h' : 'a');
+    var teamId = side === 'a' ? ctx.match.a.id : ctx.match.h.id;
+    var lg = leagueOf(ctx.match.l);
+    var role = ctx.role === 'sub' ? 'Substitute' : 'Starter';
+    var d = ctx.detail || {};
+    var live = d.status ? (d.status.state === 'live' ? 'LIVE ' + (d.status.minute || '') : d.status.state === 'ft' ? 'FULL TIME' : 'SCHEDULED') : statusLabel(ctx.match);
+    var score = d.home ? (d.home.score == null ? '–' : d.home.score) + ' – ' + (d.away.score == null ? '–' : d.away.score) : '';
+    var tags = [];
+    if (p.number) tags.push('#' + p.number);
+    if (local && local.pos) tags.push(local.pos);
+    else if (p.pos) tags.push(p.pos);
+    if (local && local.age) tags.push(local.age + ' yrs');
+    if (local && local.h) tags.push(local.h + ' cm');
+    if (local && local.foot) tags.push(local.foot + ' foot');
+    if (local && local.natName) tags.push(local.natName);
+    if (p.captain) tags.push('Captain');
+    var tagHtml = tags.map(function (x) { return '<span>' + esc(x) + '</span>'; }).join('');
+    var stats = '', note = '';
+    if (local) {
+      var st = local.st || {};
+      stats = '<div class="ms-pcard-label">Season profile</div><div class="ms-pcard-stats">' +
+        pcardStat('Apps', local.ap) + pcardStat('Goals', local.gl) + pcardStat('Assists', local.as) +
+        pcardStat('Minutes', local.min) + pcardStat('Avg rating', local.rating != null ? pcardNum(local.rating) : '—') +
+        pcardStat('Value', local.val != null ? '€' + pcardNum(local.val) + 'm' : '—') +
+        '</div><div class="ms-pcard-stats is-metrics">' +
+        pcardStat('xG / 90', pcardNum(st.xg90)) + pcardStat('xA / 90', pcardNum(st.xa90)) +
+        pcardStat('Pass %', pcardNum(st.passPct, '%')) + pcardStat('Duels %', pcardNum(st.duel, '%')) +
+        pcardStat('Key passes', st.chances == null ? '—' : st.chances) + pcardStat('Contract', local.contract ? String(local.contract).slice(0, 4) : '—') +
+        '</div>';
+      if (local.inj && !/^(none|fit)$/i.test(local.inj)) note = '<div class="ms-pcard-note">Status: ' + esc(local.inj) + '</div>';
+    } else {
+      note = '<div class="ms-pcard-note">This player is not yet in the full Kestrel player index. The card below is built from the official match sheet and his live competition record.</div>';
+    }
+    var ratingHtml = p.rating != null && p.rating !== '' ? '<div class="ms-pcard-rating">' + rating(p.rating) + '<small>MATCH RATING</small></div>' : '';
+    var html = '<div class="ms-player-veil" id="msPlayerVeil"><div class="ms-pcard" role="dialog" aria-modal="true" aria-label="' + esc(p.name) + ' profile">' +
+      '<button type="button" class="ms-pcard-x" aria-label="Close player profile">' + U.icon('x', 16) + '</button>' +
+      '<div class="ms-pcard-head"><div class="ms-pcard-face">' + playerPhoto(p).replace('loading="lazy"', 'loading="eager"') + '</div><div class="ms-pcard-id">' +
+      '<div class="eyebrow no-rule">Player profile</div><h3>' + esc(p.name) + '</h3><div class="ms-pcard-tags">' + tagHtml + '</div></div></div>' +
+      '<div class="ms-pcard-match"><div><div class="ms-pcard-label">This match</div><b>' + esc(team) + ' <em>vs</em> ' + esc(opp) + '</b>' +
+      '<small>' + esc(lg ? lg.name : 'Competition') + ' · ' + esc(role) + ' · ' + esc(live) + (score ? ' · ' + esc(score) : '') + '</small></div>' + ratingHtml + '</div>' +
+      stats + note +
+      '<div class="ms-pcard-actions">' +
+      (local ? '<a class="btn btn-brand" data-ms-pgo href="#/player/' + esc(p.id) + '">Full profile</a>' : '') +
+      '<a class="btn" data-ms-pgo href="#/team/' + esc(teamId) + '">Club</a>' +
+      '<button type="button" class="btn" data-ms-pclose>Close</button></div></div></div>';
+    document.body.insertAdjacentHTML('beforeend', html);
+    var veil = document.getElementById('msPlayerVeil');
+    if (!veil) return;
+    function close() {
+      if (veil && veil.parentNode) veil.parentNode.removeChild(veil);
+      document.removeEventListener('keydown', onKey);
+    }
+    function onKey(e) { if (e.key === 'Escape') close(); }
+    veil.addEventListener('click', function (e) {
+      if (e.target === veil || e.target.closest('.ms-pcard-x') || e.target.closest('[data-ms-pclose]')) { close(); return; }
+      var go = e.target.closest('[data-ms-pgo]');
+      if (go) {
+        e.preventDefault();
+        var href = go.getAttribute('href');
+        close();
+        if (U.closeModal) U.closeModal();
+        location.hash = href;
+      }
+    });
+    document.addEventListener('keydown', onKey);
+    var x = veil.querySelector('.ms-pcard-x');
+    if (x) x.focus();
+  };
 
   KM.open = function (m) {
     if (!m) return;
@@ -340,6 +422,21 @@
       panel.innerHTML = body;
       var btns = document.querySelectorAll('.ms-tab');
       for (var i = 0; i < btns.length; i++) btns[i].classList.toggle('is-active', btns[i].getAttribute('data-mtab') === tab);
+      if (tab === 'lineups' && detail) {
+        [].forEach.call(panel.querySelectorAll('[data-ms-player]'), function (b) {
+          b.addEventListener('click', function (e) {
+            e.preventDefault(); e.stopPropagation();
+            var id = Number(b.getAttribute('data-ms-player'));
+            var side = b.getAttribute('data-ms-side');
+            var role = b.getAttribute('data-ms-role');
+            var t = detail.lineup && detail.lineup[side];
+            if (!t) return;
+            var list = (role === 'sub' ? t.subs : t.starters) || [];
+            var pick = list.filter(function (x) { return Number(x.id) === id; })[0];
+            if (pick) KM.player(pick, { match: m, detail: detail, side: side, role: role });
+          });
+        });
+      }
     }
     function schedule() {
       if (timer || !detail || detail.status.state !== 'live') return;
