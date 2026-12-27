@@ -1,1 +1,1 @@
-{"version":1798321689829,"generated":"2026-12-26T21:48:09.829Z","leagues":34,"teams":596,"players":15978,"fixtures":9834,"updatedAt":"2026-12-26T21:48:09.829Z","sync":{"at":"2026-12-26T21:48:09.829Z","mode":"full","provider":"fotmob","changed":3,"kinds":{"result":2,"standings":1}}}
+{"version":1798330421727,"generated":"2026-12-27T00:13:41.727Z","leagues":34,"teams":596,"players":15978,"fixtures":9834,"updatedAt":"2026-12-27T00:13:41.727Z","sync":{"at":"2026-12-27T00:13:41.727Z","mode":"incremental","provider":"fotmob","changed":32,"kinds":{"result":2,"kickoff":30}}}
